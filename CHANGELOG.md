@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- **Incremental index** — `index --incremental` reads `git diff --name-status`, drops the chunks (and their edges) of deleted and renamed files, still runs when the only change is a deletion, and rebuilds dependency edges over all of the repo's chunks, so edges from untouched files into re-indexed ones are kept. The repository's languages now come from all files, not just the changed ones.
 - **Relative re-exports** — `from .base import Base` (or `..core`) in a package `__init__.py` now links users of `pkg import Base` to `Base` at confidence 0.5, instead of to the `__init__` module chunk at 1.0; an `__init__.py` name that resolves nowhere now links nothing.
 - **Embedding reuse** — `index` embeds only chunks whose content hash is not already stored for the repo and copies the stored vector to the rest, so a no-change re-index makes 0 embedding requests (was one per chunk) and identical code is embedded once.
 - **Embeddings survive `--skip-embeddings`** — a full index with `--skip-embeddings`, or with no embedding key set, no longer wipes stored vectors: chunks whose content is unchanged keep their embedding, new ones stay unembedded (and are counted in a warning) until the next index with a key.

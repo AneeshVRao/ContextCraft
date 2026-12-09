@@ -115,22 +115,37 @@ def _collect_files(repo_path: Path) -> list[Path]:
     return sorted(files)
 
 
-async def _get_changed_files(repo_path: Path, last_commit: str | None) -> set[str] | None:
-    """Return set of files changed since *last_commit*, or None for full index."""
+async def _get_changed_files(
+    repo_path: Path, last_commit: str | None
+) -> tuple[set[str], set[str]] | None:
+    """Return ``(changed, removed)`` paths since *last_commit*, or None for a full index.
+
+    A rename counts as its old path removed and its new path changed.
+    """
     if not last_commit:
         return None
 
     try:
         returncode, stdout, _stderr = await run_git(
-            ["diff", "--name-only", last_commit, "HEAD"],
+            ["diff", "--name-status", "-M", last_commit, "HEAD"],
             cwd=str(repo_path),
             timeout=30.0,
         )
-        if returncode == 0:
-            return {f.strip() for f in stdout.splitlines() if f.strip()}
     except FileNotFoundError:
-        pass
-    return None
+        return None
+    if returncode != 0:
+        return None
+    changed: set[str] = set()
+    removed: set[str] = set()
+    for line in stdout.splitlines():
+        status, *paths = line.split("\t")
+        if not paths:
+            continue
+        if status.startswith("D") or status.startswith("R"):
+            removed.add(paths[0])
+        if not status.startswith("D"):
+            changed.add(paths[-1])
+    return changed, removed
 
 
 async def _get_head_commit(repo_path: Path) -> str | None:
@@ -220,26 +235,29 @@ async def _index_async(
     # --- Determine files to process ---
     all_files = _collect_files(repo_path)
     files_to_process = all_files
+    removed: set[str] = set()
 
     if incremental and repo and repo.last_commit_hash:
-        changed = await _get_changed_files(repo_path, repo.last_commit_hash)
-        if changed is not None:
+        diff = await _get_changed_files(repo_path, repo.last_commit_hash)
+        if diff is not None:
+            changed, removed = diff
             files_to_process = [
                 f for f in all_files if str(f.relative_to(repo_path)).replace("\\", "/") in changed
             ]
             console.print(
-                f"  [dim]Incremental mode: {len(files_to_process)}/{len(all_files)} files changed[/dim]"
+                f"  [dim]Incremental mode: {len(files_to_process)}/{len(all_files)} files "
+                f"changed, {len(removed)} removed[/dim]"
             )
         else:
             console.print("  [yellow]Could not determine changed files — full re-index[/yellow]")
 
-    if not files_to_process:
+    if not files_to_process and not removed:
         console.print("  [green]No files to process — index is up to date[/green]")
         return
 
-    # Detect languages
+    # Detect languages (of the whole repo, so an incremental run doesn't drop any)
     languages_seen: set[Language] = set()
-    for f in files_to_process:
+    for f in all_files:
         lang = detect_language(f)
         if lang:
             languages_seen.add(lang)
@@ -342,22 +360,29 @@ async def _index_async(
         )
 
     # --- Resolve dependency graph (in memory) ---
-    from contextcraft.db.graph_repo import insert_edges, run_graph_migration
+    from contextcraft.db.graph_repo import delete_edges_by_repo, insert_edges, run_graph_migration
     from contextcraft.graph.resolver import build_chunk_registry, resolve_all
 
+    incremental_paths = (
+        [str(f.relative_to(repo_path)).replace("\\", "/") for f in files_to_process]
+        + sorted(removed)
+        if files_to_process is not all_files
+        else None
+    )
+    # Edges are rebuilt over the whole repo: stored chunks of untouched files plus the new ones.
+    graph_chunks = all_chunks
+    if incremental_paths is not None and repo:
+        replaced = set(incremental_paths)
+        stored = await chunks_repo.get_chunks_by_repo(repo.id)
+        graph_chunks = [c for c in stored if c.file_path not in replaced] + all_chunks
     try:
-        edges = resolve_all(all_chunks, build_chunk_registry(all_chunks))
+        edges = resolve_all(graph_chunks, build_chunk_registry(graph_chunks))
     except Exception as e:
         edges = []
         console.print(f"  [yellow]⚠ Dependency graph skipped: {e}[/yellow]")
 
     # --- Store: replace the old index in one transaction ---
     await run_graph_migration()
-    incremental_paths = (
-        [str(f.relative_to(repo_path)).replace("\\", "/") for f in files_to_process]
-        if files_to_process is not all_files
-        else None
-    )
     async with (await get_pool()).acquire() as conn, conn.transaction():
         repo_record = await chunks_repo.upsert_repository(
             name=repo_path.name,
@@ -372,6 +397,7 @@ async def _index_async(
         # Deleting chunks cascades to their edges.
         await chunks_repo.delete_chunks_by_repo(repo_id, incremental_paths, conn=conn)
         await chunks_repo.insert_chunks(all_chunks, conn=conn)
+        await delete_edges_by_repo(repo_id, conn=conn)
         await insert_edges(edges, conn=conn)
         count = await chunks_repo.update_chunk_count(repo_id, conn=conn)
 
