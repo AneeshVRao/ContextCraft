@@ -117,3 +117,33 @@ async def test_network_errors_give_up_after_three_tries(sleeps: list[float]) -> 
     with pytest.raises(ConnectionResetError):
         await emb.embed(["a"])
     assert calls[0] == 3
+
+
+def _recording_embedder() -> tuple[GeminiEmbedder, list[str]]:
+    emb, _ = _embedder([])
+    sent: list[str] = []
+
+    async def embed_content(**kw: Any) -> _Result:
+        sent.append(kw["contents"])
+        return _Result()
+
+    emb.client.aio.models.embed_content = embed_content
+    return emb, sent
+
+
+async def test_documents_get_the_retrieval_document_form(sleeps: list[float]) -> None:
+    emb, sent = _recording_embedder()
+    await emb.embed(["def f(): pass"])
+    assert sent == ["title: none | text: def f(): pass"]
+
+
+async def test_queries_get_the_code_retrieval_task(sleeps: list[float]) -> None:
+    emb, sent = _recording_embedder()
+    assert await emb.embed_query("where is auth?") == [0.5] * 1536
+    assert sent == ["task: code retrieval | query: where is auth?"]
+
+
+async def test_blank_text_still_skips_the_api(sleeps: list[float]) -> None:
+    emb, sent = _recording_embedder()
+    assert await emb.embed(["  \n"]) == [[0.0] * 1536]
+    assert sent == []

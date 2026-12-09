@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from uuid import uuid4
 
 import httpx
@@ -17,7 +17,12 @@ from contextcraft.models import ChunkType, CodeChunk, Language, Repository, Sear
 
 
 class _Embedder:
-    async def embed_single(self, text: str) -> list[float]:
+    """Has only ``embed_query``: a question must be embedded in the query form."""
+
+    queries: ClassVar[list[str]] = []
+
+    async def embed_query(self, text: str) -> list[float]:
+        self.queries.append(text)
         return [0.0] * 1536
 
 
@@ -69,6 +74,13 @@ async def test_ask_passes_rate_limiter(stubbed: CodeChunk) -> None:
     resp = await _ask()
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/event-stream")
+
+
+async def test_ask_embeds_the_question_as_a_query(stubbed: CodeChunk) -> None:
+    _Embedder.queries.clear()
+    resp = await _ask()
+    assert resp.status_code == 200
+    assert _Embedder.queries == ["what is f?"]
 
 
 async def test_ask_streams_json_events(stubbed: CodeChunk) -> None:

@@ -240,7 +240,7 @@ async def ask_question(request: Request, body: AskRequest) -> EventSourceRespons
     )
 
     try:
-        query_embedding = await embedder.embed_single(question)
+        query_embedding = await embedder.embed_query(question)
     except Exception as exc:
         logger.error("Embedding service error: %s", exc)
         raise HTTPException(

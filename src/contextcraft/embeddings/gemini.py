@@ -53,6 +53,12 @@ def _quota_details(err: errors.APIError) -> tuple[bool, float | None]:
     return daily, delay
 
 
+# Asymmetric retrieval forms for gemini-embedding-2 (ai.google.dev embeddings docs,
+# "Code retrieval" row). Our chunks have no title, which the docs spell "none".
+DOCUMENT_PREFIX = "title: none | text: "
+QUERY_PREFIX = "task: code retrieval | query: "
+
+
 class GeminiEmbedder(BaseEmbedder):
     """Google Gemini embedding provider."""
 
@@ -67,7 +73,15 @@ class GeminiEmbedder(BaseEmbedder):
         self.model = model or settings.embedding_model
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
-        """Embed a batch of texts using Gemini.
+        """Embed code chunks (documents) for indexing."""
+        return await self._embed(texts, DOCUMENT_PREFIX)
+
+    async def embed_query(self, text: str) -> list[float]:
+        """Embed a search question."""
+        return (await self._embed([text], QUERY_PREFIX))[0]
+
+    async def _embed(self, texts: list[str], prefix: str) -> list[list[float]]:
+        """Embed ``prefix + text`` for each text using Gemini.
 
         Each request is retried up to ``MAX_TRIES`` times on 429 / 5xx, waiting the
         ``retryDelay`` the API sends (exponential backoff otherwise). An exhausted
@@ -91,7 +105,7 @@ class GeminiEmbedder(BaseEmbedder):
                     try:
                         res = await self.client.aio.models.embed_content(
                             model=self.model,
-                            contents=text,
+                            contents=prefix + text,
                             config=types.EmbedContentConfig(output_dimensionality=1536),
                         )
                         break

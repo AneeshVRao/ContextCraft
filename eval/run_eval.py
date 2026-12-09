@@ -50,7 +50,7 @@ async def warmup_system(repo_id: UUID) -> None:
     embedder = _get_embedder()
 
     # Throwaway embedding & hybrid search only
-    query_emb = await embedder.embed_single("warmup")
+    query_emb = await embedder.embed_query("warmup")
     await hybrid_search(query_emb, "warmup", repo_ids=[repo_id], top_k=2)
 
     # Skip LLM warmup — saves 2 RPD quota
@@ -110,7 +110,7 @@ async def run_evaluation(
             # 1. Retrieval
             start_time = time.time()
 
-            query_embedding = await embedder.embed_single(question)
+            query_embedding = await embedder.embed_query(question)
 
             fetch_k = 20 if use_reranker else settings.search_top_k
             chunks = await hybrid_search(
