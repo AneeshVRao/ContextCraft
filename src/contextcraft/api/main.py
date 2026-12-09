@@ -161,9 +161,9 @@ async def index_repo(request: IndexRequest) -> dict[str, str]:
 
 @app.post("/ask")
 @limiter.limit("10/minute")
-async def ask_question(http_request: Request, request: AskRequest) -> EventSourceResponse:
+async def ask_question(request: Request, body: AskRequest) -> EventSourceResponse:
     """Ask a question about an indexed codebase (SSE streaming)."""
-    question = sanitize_query(request.question)
+    question = sanitize_query(body.question)
     if not question:
         raise HTTPException(status_code=400, detail="Question must not be empty")
 
@@ -177,10 +177,10 @@ async def ask_question(http_request: Request, request: AskRequest) -> EventSourc
         raise HTTPException(status_code=404, detail="No repositories indexed")
 
     target_repos = []
-    if request.all_repos:
+    if body.all_repos:
         target_repos = repos
-    elif request.repo_ids:
-        for rid in request.repo_ids:
+    elif body.repo_ids:
+        for rid in body.repo_ids:
             found = next((r for r in repos if str(r.id) == rid or r.name == rid), None)
             if found:
                 target_repos.append(found)
@@ -208,7 +208,7 @@ async def ask_question(http_request: Request, request: AskRequest) -> EventSourc
         ) from exc
 
     use_reranker = settings.rerank_enabled and bool(settings.cohere_api_key)
-    fetch_k = 20 if use_reranker else request.top_k
+    fetch_k = 20 if use_reranker else body.top_k
 
     results = await hybrid_search(
         query_embedding=query_embedding,
@@ -224,14 +224,14 @@ async def ask_question(http_request: Request, request: AskRequest) -> EventSourc
     if use_reranker:
         try:
             reranker = CohereReranker()
-            results = await reranker.rerank(question, results, request.top_k)
+            results = await reranker.rerank(question, results, body.top_k)
         except RerankerUnavailableError as exc:
             logger.warning("%s", exc)
             rerank_warning = str(exc)
-            results = results[: request.top_k]
+            results = results[: body.top_k]
 
     dep_results: list[SearchResult] | None = None
-    if request.expand_deps:
+    if body.expand_deps:
         try:
             from contextcraft.graph.expander import expand_with_deps
 
@@ -248,7 +248,7 @@ async def ask_question(http_request: Request, request: AskRequest) -> EventSourc
     context = build_context(
         results,
         repo_path=primary_repo_path,
-        expand_deps=request.expand_deps,
+        expand_deps=body.expand_deps,
         dep_chunks=dep_results,
     )
     sources = format_sources(results)
