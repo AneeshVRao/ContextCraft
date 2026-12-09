@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- `.tsx` files are parsed with the `tsx` tree-sitter grammar (JSX caused parse errors and dropped chunks).
 - **Import graph** — import edges now resolve on real `src/` (and flat) layouts: module names come from each file's path relative to its source root, with no hardcoded package name (was 0 import edges on this repo).
 - **Web UI ↔ API stream** — `POST /ask` SSE `data` is now JSON (`{type, content}` tokens, `{type: "sources", sources: [...]}` with structured chunks); the UI buffers partial lines and shows the last commit per source.
 - `POST /ask` no longer fails with HTTP 500 on every call: slowapi needs the `Request` parameter to be named `request`.
