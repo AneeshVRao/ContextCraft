@@ -8,6 +8,17 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
+from contextcraft.config import settings
+
+# Bump when the text sent for embedding changes (e.g. the Gemini task prefixes in
+# embeddings/gemini.py): every stored vector then gets re-embedded on the next index.
+EMBEDDING_FORMAT_VERSION = 1
+
+
+def embedding_fingerprint() -> str:
+    """Name the vector space new embeddings land in; stored per repo to detect stale vectors."""
+    return f"{settings.embedding_provider}:{settings.embedding_model}:v{EMBEDDING_FORMAT_VERSION}"
+
 
 class EmbeddingQuotaExhaustedError(RuntimeError):
     """The provider's daily embedding quota is used up; retrying today is pointless."""
