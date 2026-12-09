@@ -76,16 +76,6 @@ reranker/cohere.py -> reranker/base.py : BaseReranker : inherits : 1.0
 reranker/__init__.py -> reranker/base.py : BaseReranker : imports : 0.5
 reranker/__init__.py -> reranker/cohere.py : CohereReranker : imports : 0.5
 
-# ─── search/vector_search.py ────────────────────────────────────────
-search/vector_search.py -> db/chunks_repo.py : _row_to_chunk : imports : 1.0
-search/vector_search.py -> db/connection.py : get_pool : imports : 1.0
-search/vector_search.py -> models.py : CodeChunk : imports : 1.0
-
-# ─── search/bm25_search.py ──────────────────────────────────────────
-search/bm25_search.py -> db/chunks_repo.py : _row_to_chunk : imports : 1.0
-search/bm25_search.py -> db/connection.py : get_pool : imports : 1.0
-search/bm25_search.py -> models.py : CodeChunk : imports : 1.0
-
 # ─── search/hybrid.py ───────────────────────────────────────────────
 search/hybrid.py -> db/chunks_repo.py : _row_to_chunk : imports : 1.0
 search/hybrid.py -> db/connection.py : get_pool : imports : 1.0
