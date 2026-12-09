@@ -254,3 +254,32 @@ class TestParseTSX:
         assert {"Counter", "footer", "render", "title"} <= names
         assert any(c.chunk_type == ChunkType.CLASS and c.name == "Panel" for c in chunks)
         assert all(c.language == Language.TYPESCRIPT for c in chunks)
+
+
+class TestLazyImports:
+    """Imports inside a function body belong to that function's chunk only."""
+
+    def test_function_keeps_its_own_lazy_imports(self, tmp_path):
+        src = tmp_path / "mod.py"
+        src.write_text(
+            "import os\n\n\n"
+            "def lazy():\n"
+            "    from pkg.heavy import (\n"
+            "        load,\n"
+            "    )\n"
+            "    return load(os.sep)\n\n\n"
+            "def plain():\n"
+            "    return os.sep\n\n\n"
+            "class C:\n"
+            "    def m(self):\n"
+            "        import pkg.other\n"
+            "        return pkg.other\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        by_name = {c.name: c for c in parse_file(src)}
+        lazy_stmt = "from pkg.heavy import (\n        load,\n    )"
+        assert by_name["lazy"].imports == ["import os", lazy_stmt]
+        assert by_name["plain"].imports == ["import os"]
+        assert by_name["m"].imports == ["import os", "import pkg.other"]
+        assert by_name["C"].imports == ["import os"]

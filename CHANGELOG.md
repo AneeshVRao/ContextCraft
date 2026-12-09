@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- **Lazy imports** — imports inside a Python function body are added to that function's chunk only, so they form dependency edges (offline `src/` import edges: 154 → 172).
 - `CONTEXTCRAFT_ALLOWED_ORIGINS` written comma-separated (as in `.env.example`) no longer crashes settings loading with `SettingsError`.
 - **Web UI version footer** — shows the API version from `GET /health` (via a new `/api/health` proxy route) instead of a hardcoded `v0.1.0`.
 - **Multi-repo context** — surrounding lines are read from each chunk's own repository (`repo_id → local_path`) in both the CLI and the API, instead of always from the first repo.

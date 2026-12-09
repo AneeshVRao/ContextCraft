@@ -115,6 +115,17 @@ def _extract_imports_python(root_node: Node, source_bytes: bytes) -> list[str]:
     return imports
 
 
+def _extract_local_imports_python(node: Node, source_bytes: bytes) -> list[str]:
+    """Import statements anywhere inside *node* (lazy imports in a function body)."""
+    found: list[str] = []
+    for child in node.children:
+        if child.type in ("import_statement", "import_from_statement"):
+            found.append(source_bytes[child.start_byte : child.end_byte].decode("utf-8").strip())
+        else:
+            found.extend(_extract_local_imports_python(child, source_bytes))
+    return found
+
+
 def _extract_docstring_python(node: Node, source_bytes: bytes) -> str | None:
     """Return the docstring of a Python function/class if present."""
     body = node.child_by_field_name("body")
@@ -256,6 +267,10 @@ def _walk_node(
         start_line = node.start_point[0] + 1  # 1-indexed
         end_line = node.end_point[0] + 1
 
+        imports = file_imports
+        if language == Language.PYTHON:
+            imports = file_imports + _extract_local_imports_python(node, source_bytes)
+
         chunks.append(
             CodeChunk(
                 file_path=rel_path,
@@ -266,7 +281,7 @@ def _walk_node(
                 start_line=start_line,
                 end_line=end_line,
                 language=language,
-                imports=file_imports,
+                imports=imports,
             )
         )
         # Don't recurse into nested functions — they'll be their own chunks
