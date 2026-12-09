@@ -499,7 +499,7 @@ async def _ask_async(
             from contextcraft.graph.expander import expand_with_deps
 
             chunk_ids = [sr.chunk.id for sr in results]
-            dep_chunks = await expand_with_deps(chunk_ids)
+            dep_chunks = await expand_with_deps(chunk_ids, query_embedding=query_embedding)
             if dep_chunks:
                 dep_results = [
                     SearchResult(chunk=dc, score=0.0, rank=len(results) + i)

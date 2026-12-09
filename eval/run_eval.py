@@ -130,7 +130,9 @@ async def run_evaluation(
                 from contextcraft.graph.expander import expand_with_deps
                 from contextcraft.models import SearchResult
 
-                dep_chunks = await expand_with_deps([c.chunk.id for c in chunks])
+                dep_chunks = await expand_with_deps(
+                    [c.chunk.id for c in chunks], query_embedding=query_embedding
+                )
                 # Append deps with dummy scores
                 chunks.extend([SearchResult(chunk=dc, score=0.0, rank=100) for dc in dep_chunks])
 
