@@ -60,3 +60,7 @@ def test_openai_with_a_gemini_model_is_refused(monkeypatch: pytest.MonkeyPatch) 
         _bare_settings(
             monkeypatch, EMBEDDING_PROVIDER="openai", EMBEDDING_MODEL="gemini-embedding-2"
         )
+
+
+def test_default_gemini_chat_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _bare_settings(monkeypatch).gemini_chat_model == "gemini-3.5-flash-lite"

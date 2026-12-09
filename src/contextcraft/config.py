@@ -10,7 +10,7 @@ that alias is accepted for ``database_url``.
 
 from __future__ import annotations
 
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -18,6 +18,9 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from contextcraft.security import validate_ollama_base_url
 
 OPENAI_EMBEDDING_MODEL = "text-embedding-3-small"  # 1536 dims, matches VECTOR(1536)
+
+# Gemini chat models a single question may opt into (`ask --model`, POST /ask "model").
+GeminiChatModel = Literal["gemini-3.5-flash-lite", "gemini-4-hydrogen"]
 
 
 class Settings(BaseSettings):
@@ -52,7 +55,7 @@ class Settings(BaseSettings):
     # --- LLM -------------------------------------------------------------
     llm_provider: str = "gemini"  # "openai" | "anthropic" | "ollama" | "gemini"
     openai_chat_model: str = "gpt-4o"
-    gemini_chat_model: str = "gemini-1.5-flash"
+    gemini_chat_model: str = "gemini-3.5-flash-lite"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-5-5"
     ollama_base_url: str = "http://localhost:11434"
