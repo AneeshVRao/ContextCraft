@@ -41,3 +41,22 @@ def _bare_settings(monkeypatch: pytest.MonkeyPatch, **env: str) -> Settings:
 
 def test_default_embedding_model_is_gemini_embedding_2(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _bare_settings(monkeypatch).embedding_model == "gemini-embedding-2"
+
+
+def test_openai_without_a_model_gets_an_openai_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = _bare_settings(monkeypatch, EMBEDDING_PROVIDER="openai")
+    assert s.embedding_model == "text-embedding-3-small"
+
+
+def test_openai_keeps_an_explicit_openai_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = _bare_settings(
+        monkeypatch, EMBEDDING_PROVIDER="openai", EMBEDDING_MODEL="text-embedding-3-large"
+    )
+    assert s.embedding_model == "text-embedding-3-large"
+
+
+def test_openai_with_a_gemini_model_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValueError, match="Gemini embedding model"):
+        _bare_settings(
+            monkeypatch, EMBEDDING_PROVIDER="openai", EMBEDDING_MODEL="gemini-embedding-2"
+        )

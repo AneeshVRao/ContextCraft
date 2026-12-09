@@ -17,6 +17,8 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from contextcraft.security import validate_ollama_base_url
 
+OPENAI_EMBEDDING_MODEL = "text-embedding-3-small"  # 1536 dims, matches VECTOR(1536)
+
 
 class Settings(BaseSettings):
     """Central configuration for ContextCraft."""
@@ -104,6 +106,20 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
+
+    @model_validator(mode="after")
+    def embedding_model_for_provider(self) -> Self:
+        """OpenAI gets its own default and never a Gemini model name."""
+        if self.embedding_provider == "openai":
+            if "embedding_model" not in self.model_fields_set:
+                self.embedding_model = OPENAI_EMBEDDING_MODEL
+            elif self.embedding_model.startswith("gemini"):
+                raise ValueError(
+                    f"CONTEXTCRAFT_EMBEDDING_MODEL={self.embedding_model} is a Gemini embedding "
+                    "model; with CONTEXTCRAFT_EMBEDDING_PROVIDER=openai set an OpenAI model "
+                    f"or leave it unset for {OPENAI_EMBEDDING_MODEL}"
+                )
+        return self
 
     @model_validator(mode="after")
     def validate_ollama_url(self) -> Self:
