@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- **Gemini network retries** — a timeout or connection reset while embedding now retries that request with exponential backoff (2 s, 4 s; at most 3 tries), separately from the 429 handling, instead of failing the whole index.
 - **Web UI warnings** — `warning` SSE events (e.g. "reranker unavailable, using RRF order") are now shown above the answer instead of being dropped.
 - **`POST /index` errors** — a path outside `CONTEXTCRAFT_ALLOWED_INDEX_ROOTS` now gets the same 403 whether or not it exists (the roots are checked before the path), and a failed background index is logged with its traceback. The CLI, not `_index_async`, now turns a daily-quota stop into exit code 1.
 - **Incremental index** — `index --incremental` reads `git diff --name-status`, drops the chunks (and their edges) of deleted and renamed files, still runs when the only change is a deletion, and rebuilds dependency edges over all of the repo's chunks, so edges from untouched files into re-indexed ones are kept. The repository's languages now come from all files, not just the changed ones.

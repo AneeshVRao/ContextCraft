@@ -11,6 +11,7 @@ import contextlib
 import logging
 from typing import Any
 
+import httpx
 from google import genai
 from google.genai import errors, types
 
@@ -20,6 +21,20 @@ from contextcraft.embeddings.base import BaseEmbedder, EmbeddingQuotaExhaustedEr
 logger = logging.getLogger(__name__)
 
 MAX_TRIES = 3
+
+# Transient network failures (timeouts, resets). google-genai's async client uses
+# aiohttp when it is installed, httpx otherwise.
+_NETWORK_ERRORS: tuple[type[BaseException], ...] = (
+    httpx.TransportError,
+    TimeoutError,
+    ConnectionError,
+)
+try:
+    import aiohttp
+
+    _NETWORK_ERRORS += (aiohttp.ClientConnectionError,)
+except ImportError:  # pragma: no cover - aiohttp is optional
+    pass
 
 
 def _quota_details(err: errors.APIError) -> tuple[bool, float | None]:
@@ -98,6 +113,18 @@ class GeminiEmbedder(BaseEmbedder):
                         logger.warning(
                             "Gemini embed %s, retry %d/%d in %.1fs",
                             e.code,
+                            attempt,
+                            MAX_TRIES - 1,
+                            wait,
+                        )
+                        await asyncio.sleep(wait)
+                    except _NETWORK_ERRORS as e:
+                        if attempt == MAX_TRIES:
+                            raise
+                        wait = 2.0**attempt
+                        logger.warning(
+                            "Gemini embed network error (%s), retry %d/%d in %.1fs",
+                            type(e).__name__,
                             attempt,
                             MAX_TRIES - 1,
                             wait,

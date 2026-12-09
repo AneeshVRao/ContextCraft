@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import httpx
 import pytest
 from google.genai import errors
 
@@ -102,3 +103,17 @@ async def test_daily_quota_stops_at_once(sleeps: list[float]) -> None:
         await emb.embed(["a", "b", "c"])
     assert calls[0] == 1
     assert 75905.0 not in sleeps
+
+
+async def test_network_errors_retry_with_backoff(sleeps: list[float]) -> None:
+    emb, calls = _embedder([httpx.ConnectError("reset"), httpx.ReadTimeout("slow")])
+    assert await emb.embed(["a"]) == [[0.5] * 1536]
+    assert calls[0] == 3
+    assert 2.0 in sleeps and 4.0 in sleeps
+
+
+async def test_network_errors_give_up_after_three_tries(sleeps: list[float]) -> None:
+    emb, calls = _embedder([ConnectionResetError("reset") for _ in range(5)])
+    with pytest.raises(ConnectionResetError):
+        await emb.embed(["a"])
+    assert calls[0] == 3
