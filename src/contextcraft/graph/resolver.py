@@ -1,10 +1,12 @@
 """Import resolver — maps code chunk imports to chunk IDs in the database.
 
-Resolves static, absolute imports within the indexed repository only.
+Resolves static, absolute imports within the indexed repository only. Module
+names come from each file's path relative to its source root (``src/`` or the
+repo root), so any package name works.
 
 Handles:
-- Direct imports: ``from contextcraft.config import settings`` → confidence=1.0
-- ``__init__.py`` re-exports: ``from contextcraft import settings`` → confidence=0.5
+- Direct imports: ``from pkg.config import settings`` → confidence=1.0
+- ``__init__.py`` re-exports: ``from pkg import settings`` → confidence=0.5
 
 Skips:
 - Star imports (``from x import *``)
@@ -25,41 +27,41 @@ from contextcraft.models import CodeChunk
 logger = logging.getLogger(__name__)
 
 
-def _normalise_module_path(module: str) -> str:
-    """Convert a dotted module path to a file-like path.
+def _module_names(path: str) -> set[str]:
+    """Dotted module names a repo-relative ``.py`` path can be imported as.
 
-    ``contextcraft.db.connection`` → ``db/connection.py``
-    ``contextcraft.models`` → ``models.py``
+    The source root is the innermost ``src/`` directory if there is one,
+    otherwise the repo root. Both spellings are returned so flat and
+    ``src/`` layouts resolve:
+
+    ``src/pkg/db/connection.py`` → ``{"src.pkg.db.connection", "pkg.db.connection"}``
+    ``pkg/reranker/__init__.py`` → ``{"pkg.reranker"}``
     """
-    # Strip the top-level package name (contextcraft.)
-    parts = module.split(".")
-    if parts and parts[0] == "contextcraft":
-        parts = parts[1:]
-    if not parts:
-        return ""
-    return "/".join(parts) + ".py"
+    if not path.endswith(".py"):
+        return set()
+    parts = path[: -len(".py")].split("/")
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    names = {".".join(parts)}
+    dirs = parts[:-1]
+    if "src" in dirs:
+        root = len(dirs) - 1 - dirs[::-1].index("src")
+        names.add(".".join(parts[root + 1 :]))
+    return names - {""}
 
 
-def _normalise_init_path(module: str) -> str:
-    """Convert a dotted module path to an ``__init__.py`` path.
-
-    ``contextcraft.reranker`` → ``reranker/__init__.py``
-    """
-    parts = module.split(".")
-    if parts and parts[0] == "contextcraft":
-        parts = parts[1:]
-    if not parts:
-        return ""
-    return "/".join(parts) + "/__init__.py"
+def _module_map(chunk_registry: dict[str, list[UUID]]) -> dict[str, str]:
+    """Map each importable dotted module name to its registry file path."""
+    return {name: path for path in chunk_registry for name in _module_names(path)}
 
 
 def build_chunk_registry(
     chunks: list[CodeChunk],
 ) -> dict[str, list[UUID]]:
-    """Build a mapping from normalised file paths to chunk IDs.
+    """Build a mapping from repo-relative file paths to chunk IDs.
 
     A single file may contain multiple chunks (functions, classes).
-    The registry maps ``"db/connection.py"`` → ``[uuid1, uuid2, ...]``.
+    The registry maps ``"src/pkg/db/connection.py"`` → ``[uuid1, uuid2, ...]``.
     """
     registry: dict[str, list[UUID]] = {}
     for chunk in chunks:
@@ -69,22 +71,14 @@ def build_chunk_registry(
     return registry
 
 
-# Regex to match `from <module> import <names>` statements
-_FROM_IMPORT_RE = re.compile(
-    r"^from\s+(contextcraft(?:\.\w+)*)\s+import\s+(.+)$",
-    re.MULTILINE,
-)
-
-# Regex to match `from contextcraft.<pkg> import <module>` (package-level)
-_PACKAGE_IMPORT_RE = re.compile(
-    r"^from\s+(contextcraft(?:\.\w+)*)\s+import\s+(\w+)",
-    re.MULTILINE,
-)
+# Absolute ``from <module> import <names>`` (relative imports are skipped)
+_FROM_IMPORT_RE = re.compile(r"^from\s+(\w+(?:\.\w+)*)\s+import\s+(.+)$", re.MULTILINE)
 
 
 def resolve_imports(
     chunk: CodeChunk,
     chunk_registry: dict[str, list[UUID]],
+    modules: dict[str, str] | None = None,
 ) -> list[ChunkEdge]:
     """Resolve static, absolute imports within the indexed repository.
 
@@ -93,14 +87,18 @@ def resolve_imports(
     chunk:
         The source chunk whose imports we are resolving.
     chunk_registry:
-        Mapping from normalised file paths (e.g. ``"db/connection.py"``)
-        to lists of chunk UUIDs in that file.
+        Mapping from repo-relative file paths to lists of chunk UUIDs.
+    modules:
+        Precomputed ``_module_map(chunk_registry)``; built if omitted.
 
     Returns
     -------
     list[ChunkEdge]
-        Edges from this chunk to every resolvable target chunk.
+        Edges from this chunk to every resolvable target chunk. Imports that
+        land on a package ``__init__.py`` (re-exports) get confidence 0.5.
     """
+    if modules is None:
+        modules = _module_map(chunk_registry)
     edges: list[ChunkEdge] = []
     seen: set[tuple[UUID, str]] = set()  # (target_id, edge_type) dedup
 
@@ -114,51 +112,23 @@ def resolve_imports(
         if not match:
             continue
 
-        module = match.group(1)
-        # names = match.group(2)  # not needed for file-level resolution
+        target_path = modules.get(match.group(1))
+        if target_path is None:
+            logger.debug("Unresolved import in %s: %s", chunk.file_path, imp)
+            continue
 
-        # Try direct module path: from contextcraft.db.connection import get_pool
-        # → target file is db/connection.py
-        target_path = _normalise_module_path(module)
-
-        if target_path in chunk_registry:
-            for target_id in chunk_registry[target_path]:
-                key = (target_id, "imports")
-                if key not in seen:
-                    seen.add(key)
-                    edges.append(
-                        ChunkEdge(
-                            source_chunk_id=chunk.id,
-                            target_chunk_id=target_id,
-                            edge_type="imports",
-                            confidence=1.0,
-                        )
+        confidence = 0.5 if target_path.endswith("__init__.py") else 1.0
+        for target_id in chunk_registry[target_path]:
+            key = (target_id, "imports")
+            if key not in seen:
+                seen.add(key)
+                edges.append(
+                    ChunkEdge(
+                        source_chunk_id=chunk.id,
+                        target_chunk_id=target_id,
+                        edge_type="imports",
+                        confidence=confidence,
                     )
-        else:
-            # Try __init__.py re-export:
-            # from contextcraft.reranker import BaseReranker
-            # → reranker/__init__.py re-exports from reranker/base.py
-            init_path = _normalise_init_path(module)
-            if init_path in chunk_registry:
-                for target_id in chunk_registry[init_path]:
-                    key = (target_id, "imports")
-                    if key not in seen:
-                        seen.add(key)
-                        edges.append(
-                            ChunkEdge(
-                                source_chunk_id=chunk.id,
-                                target_chunk_id=target_id,
-                                edge_type="imports",
-                                confidence=0.5,
-                            )
-                        )
-            else:
-                logger.debug(
-                    "Unresolved import in %s: %s (tried %s and %s)",
-                    chunk.file_path,
-                    imp,
-                    target_path,
-                    init_path,
                 )
 
     return edges
@@ -239,8 +209,9 @@ def resolve_all(
     This is the main entry point — call once after indexing.
     """
     all_edges: list[ChunkEdge] = []
+    modules = _module_map(chunk_registry)
     for chunk in chunks:
-        all_edges.extend(resolve_imports(chunk, chunk_registry))
+        all_edges.extend(resolve_imports(chunk, chunk_registry, modules))
         all_edges.extend(resolve_inheritance(chunk, chunk_registry, chunks))
 
     logger.info(
