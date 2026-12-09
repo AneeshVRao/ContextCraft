@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- **Quota-aware Gemini embedding** — a 429 now retries only the failed request (at most 3 tries), waiting the `retryDelay` the API returns, instead of re-sending the whole batch. When the daily quota is used up, indexing stops at once with "Gemini daily embedding quota exhausted, resets at midnight Pacific; old index kept".
 - **Atomic indexing** — `index` parses, embeds and resolves edges first, then replaces the repo's chunks and edges (and updates the repository row) in one transaction. A failure partway, e.g. an embedding quota error, leaves the old index untouched instead of an empty repo. A full re-index now also drops chunks of deleted files.
 - **Module-level code** — top-level assignments in Python files that also define functions/classes (e.g. `settings = Settings()`) now form the file's module chunk, so imports of them resolve (offline `src/`: 164 → 192 chunks, 180 → 216 edges).
 - **Lazy imports** — imports inside a Python function body are added to that function's chunk only, so they form dependency edges (offline `src/` import edges: 154 → 172).

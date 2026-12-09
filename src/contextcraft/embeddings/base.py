@@ -9,6 +9,10 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 
 
+class EmbeddingQuotaExhaustedError(RuntimeError):
+    """The provider's daily embedding quota is used up; retrying today is pointless."""
+
+
 class BaseEmbedder(ABC):
     """Interface that every embedding provider must implement."""
 
