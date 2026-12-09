@@ -56,6 +56,7 @@ async def _index(path: Path, monkeypatch: pytest.MonkeyPatch, **kw: bool) -> _Em
         incremental=kw.get("incremental", False),
         skip_embeddings=kw.get("skip_embeddings", False),
         skip_git=True,
+        **({"re_embed": True} if kw.get("re_embed") else {}),
     )
     return emb
 
@@ -121,3 +122,21 @@ async def test_duplicate_content_embedded_once(repo: Path, monkeypatch: pytest.M
         )
         == 2
     )
+
+
+async def test_re_embed_ignores_stored_vectors(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """After an embedding model change, --re-embed must replace every vector."""
+    await _index(repo, monkeypatch)
+    second = await _index(repo, monkeypatch, re_embed=True)
+    assert len(second.texts) == 2
+
+
+async def test_missing_embeddings_warning_names_full_index(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rich.console import Console
+
+    out = Console(record=True, width=200)
+    monkeypatch.setattr(cli, "console", out)
+    await _index(repo, monkeypatch, skip_embeddings=True)
+    assert "next full index" in out.export_text()

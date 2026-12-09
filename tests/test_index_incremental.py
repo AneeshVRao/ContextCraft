@@ -112,3 +112,16 @@ async def test_incremental_with_only_deletions(repo: Path) -> None:
     await _incremental(repo)
 
     assert await _files(repo) == {"util.py", "app.py", "main.py"}
+
+
+async def test_incremental_removes_non_ascii_path(repo: Path) -> None:
+    _write(repo, "café.py", "def cafe():\n    return 2\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "add cafe")
+    await _incremental(repo)
+    assert "café.py" in await _files(repo)
+
+    _git(repo, "rm", "-q", "café.py")
+    _git(repo, "commit", "-q", "-m", "drop cafe")
+    await _incremental(repo)
+    assert "café.py" not in await _files(repo)
