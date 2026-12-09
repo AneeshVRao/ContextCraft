@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from uuid import UUID
 
 from contextcraft.config import settings
 from contextcraft.models import SearchResult
@@ -22,6 +23,7 @@ def build_context(
     repo_path: str | None = None,
     expand_deps: bool = False,
     dep_chunks: list[SearchResult] | None = None,
+    repo_paths: dict[UUID, str] | None = None,
 ) -> str:
     """Build a prompt-ready context string from search results.
 
@@ -41,6 +43,9 @@ def build_context(
     dep_chunks:
         Pre-fetched dependency chunks (as SearchResult with score=0).
         Pass these in from the caller after running the expander.
+    repo_paths:
+        ``repo_id → local_path``. Each chunk's surrounding lines are read from
+        its own repository; ``repo_path`` is the fallback for unmapped chunks.
 
     Returns
     -------
@@ -84,9 +89,12 @@ def build_context(
 
         # Try to fetch surrounding context from disk
         surrounding = ""
-        if repo_path:
+        chunk_repo_path = (
+            (repo_paths or {}).get(chunk.repo_id, repo_path) if chunk.repo_id else repo_path
+        )
+        if chunk_repo_path:
             surrounding = _get_surrounding_lines(
-                repo_path, chunk.file_path, chunk.start_line, chunk.end_line
+                chunk_repo_path, chunk.file_path, chunk.start_line, chunk.end_line
             )
 
         # Build the full section

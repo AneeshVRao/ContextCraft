@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- **Multi-repo context** — surrounding lines are read from each chunk's own repository (`repo_id → local_path`) in both the CLI and the API, instead of always from the first repo.
 - **LLM errors mid-stream** — `POST /ask` now sends `{type: "error", content}` with a safe message, then `done` (the raw error is only logged); the web UI shows it instead of hanging.
 - **Precise import edges** — an edge now goes only from chunks that use an imported name to the chunk that defines it (`from x import foo` → `foo`; modules → the `x.<name>` defs used, else the module chunk). Offline edges on `src/`: 2,098 → 162.
 - `POST /index` no longer closes the API's shared DB pool when indexing finishes; only the CLI `index` command closes it.
