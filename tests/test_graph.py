@@ -14,8 +14,7 @@ import pytest
 
 from contextcraft.graph.models import ChunkEdge
 from contextcraft.graph.resolver import (
-    _normalise_init_path,
-    _normalise_module_path,
+    _module_names,
     build_chunk_registry,
     resolve_all,
     resolve_imports,
@@ -47,26 +46,26 @@ def _make_chunk(
 
 
 @pytest.mark.unit
-class TestNormalisePaths(unittest.TestCase):
-    """Test module path normalisation helpers."""
+class TestModuleNames(unittest.TestCase):
+    """Module names come from the path relative to the source root."""
 
-    def test_direct_module(self) -> None:
-        assert _normalise_module_path("contextcraft.config") == "config.py"
+    def test_src_layout(self) -> None:
+        assert _module_names("src/contextcraft/db/connection.py") == {
+            "src.contextcraft.db.connection",
+            "contextcraft.db.connection",
+        }
 
-    def test_nested_module(self) -> None:
-        assert _normalise_module_path("contextcraft.db.connection") == "db/connection.py"
+    def test_flat_layout(self) -> None:
+        assert _module_names("pkg/config.py") == {"pkg.config"}
 
-    def test_deep_module(self) -> None:
-        assert (
-            _normalise_module_path("contextcraft.search.context_builder")
-            == "search/context_builder.py"
-        )
+    def test_package_init(self) -> None:
+        assert _module_names("src/pkg/reranker/__init__.py") == {
+            "src.pkg.reranker",
+            "pkg.reranker",
+        }
 
-    def test_init_path(self) -> None:
-        assert _normalise_init_path("contextcraft.reranker") == "reranker/__init__.py"
-
-    def test_init_path_nested(self) -> None:
-        assert _normalise_init_path("contextcraft.db") == "db/__init__.py"
+    def test_non_python(self) -> None:
+        assert _module_names("web/page.tsx") == set()
 
 
 @pytest.mark.unit
@@ -92,8 +91,8 @@ class TestResolveImports(unittest.TestCase):
     """Test import edge resolution."""
 
     def setUp(self) -> None:
-        self.config_chunk = _make_chunk("config.py", name="settings")
-        self.models_chunk = _make_chunk("models.py", name="CodeChunk")
+        self.config_chunk = _make_chunk("src/contextcraft/config.py", name="settings")
+        self.models_chunk = _make_chunk("src/contextcraft/models.py", name="CodeChunk")
         self.registry = build_chunk_registry([self.config_chunk, self.models_chunk])
 
     def test_direct_import_resolves(self) -> None:
@@ -133,7 +132,7 @@ class TestResolveImports(unittest.TestCase):
         assert len(edges) == 0
 
     def test_third_party_skipped(self) -> None:
-        """Imports not starting with contextcraft should be skipped."""
+        """Imports of modules outside the repo should be skipped."""
         source = _make_chunk(
             "test.py",
             imports=["from pydantic import BaseModel"],
@@ -152,7 +151,7 @@ class TestResolveImports(unittest.TestCase):
 
     def test_init_reexport_gets_half_confidence(self) -> None:
         """Imports via __init__.py re-exports get confidence=0.5."""
-        init_chunk = _make_chunk("reranker/__init__.py", name="__init__")
+        init_chunk = _make_chunk("src/contextcraft/reranker/__init__.py", name="__init__")
         registry = build_chunk_registry([init_chunk])
         source = _make_chunk(
             "test.py",
@@ -229,7 +228,7 @@ class TestResolveAll(unittest.TestCase):
 
     def test_produces_both_import_and_inherit_edges(self) -> None:
         base = _make_chunk(
-            "embeddings/base.py",
+            "src/contextcraft/embeddings/base.py",
             name="BaseEmbedder",
             chunk_type=ChunkType.CLASS,
             content="class BaseEmbedder(ABC):\n    pass",
@@ -273,3 +272,35 @@ class TestChunkEdgeModel(unittest.TestCase):
             confidence=0.5,
         )
         assert edge.confidence == 0.5
+
+
+REPO_ROOT = Path(__file__).parent.parent
+
+
+@pytest.mark.unit
+class TestRealSourceLayout(unittest.TestCase):
+    """Index this repo's real src/ layout, as `contextcraft index .` does."""
+
+    def test_src_layout_produces_import_edges(self) -> None:
+        from contextcraft.parser.ast_parser import parse_file
+
+        chunks = [
+            c
+            for p in sorted((REPO_ROOT / "src" / "contextcraft").rglob("*.py"))
+            for c in parse_file(p, repo_root=REPO_ROOT)
+        ]
+        assert any(c.file_path.replace("\\", "/").startswith("src/") for c in chunks)
+        edges = resolve_all(chunks, build_chunk_registry(chunks))
+        by_id = {c.id: c.file_path.replace("\\", "/") for c in chunks}
+        pairs = {
+            (by_id[e.source_chunk_id], by_id[e.target_chunk_id])
+            for e in edges
+            if e.edge_type == "imports"
+        }
+        assert ("src/contextcraft/api/main.py", "src/contextcraft/config.py") in pairs
+
+    def test_any_package_name_resolves(self) -> None:
+        target = _make_chunk("mypkg/util.py", name="helper")
+        source = _make_chunk("mypkg/app.py", imports=["from mypkg.util import helper"])
+        edges = resolve_imports(source, build_chunk_registry([target, source]))
+        assert [e.target_chunk_id for e in edges] == [target.id]
