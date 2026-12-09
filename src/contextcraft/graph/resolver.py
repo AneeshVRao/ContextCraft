@@ -102,6 +102,11 @@ def _uses(token: str, code: str) -> bool:
     return re.search(rf"(?<![\w.]){re.escape(token)}(?!\w)", code) is not None
 
 
+def _assigns(code: str, name: str) -> bool:
+    """Whether *code* assigns *name* at line start (``name =``, ``name: T =``, ``name +=``)."""
+    return re.search(rf"^{re.escape(name)}\s*(:|[-+*/|&]?=)", code, re.MULTILINE) is not None
+
+
 def _defs(chunks: list[CodeChunk], name: str) -> list[CodeChunk]:
     """Top-level function/class chunks called *name*."""
     return [
@@ -151,7 +156,9 @@ def _resolve_binding(
                 if token2 == name and name2 is not None:
                     found = _resolve_binding(mod2, name2, name, code, registry, modules, False)
                     return [(c, 0.5) for c, _ in found]
-    return [(c, 1.0) for c in file_chunks if c.chunk_type == ChunkType.MODULE]
+    blocks = [c for c in file_chunks if c.chunk_type == ChunkType.MODULE]
+    assigning = [c for c in blocks if _assigns(c.content, name)]
+    return [(c, 1.0) for c in assigning or blocks]
 
 
 def resolve_imports(

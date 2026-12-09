@@ -288,7 +288,7 @@ class TestLazyImports:
 class TestModuleLevelCode:
     """Top-level assignments go into the file's module chunk."""
 
-    def test_assignments_form_module_chunk(self, tmp_path):
+    def test_one_module_chunk_per_contiguous_block(self, tmp_path):
         src = tmp_path / "config.py"
         src.write_text(
             "import logging\n"
@@ -306,18 +306,19 @@ class TestModuleLevelCode:
             "\n"
             "\n"
             "settings = Settings()\n"
+            "# comment inside a block\n"
             "TIMEOUT: float = 3.0\n",
             encoding="utf-8",
             newline="\n",
         )
         chunks = parse_file(src)
-        (module,) = [c for c in chunks if c.chunk_type == ChunkType.MODULE]
-        assert module.name == "config"
-        assert module.content == (
-            "logger = logging.getLogger(__name__)\nsettings = Settings()\nTIMEOUT: float = 3.0"
-        )
-        assert (module.start_line, module.end_line) == (3, 16)
-        assert module.imports == ["import logging"]
+        modules = [c for c in chunks if c.chunk_type == ChunkType.MODULE]
+        assert [(m.start_line, m.end_line, m.content) for m in modules] == [
+            (3, 3, "logger = logging.getLogger(__name__)"),
+            (15, 17, "settings = Settings()\n# comment inside a block\nTIMEOUT: float = 3.0"),
+        ]
+        assert {m.name for m in modules} == {"config"}
+        assert all(m.imports == ["import logging"] for m in modules)
         assert {c.name for c in chunks if c.chunk_type != ChunkType.MODULE} == {
             "Settings",
             "helper",

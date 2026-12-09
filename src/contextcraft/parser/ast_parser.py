@@ -115,14 +115,24 @@ def _extract_imports_python(root_node: Node, source_bytes: bytes) -> list[str]:
     return imports
 
 
-def _top_level_assignments_python(root_node: Node) -> list[Node]:
-    """Module-level ``x = ...`` / ``x: T = ...`` / ``x += ...`` statements."""
-    return [
-        child
-        for child in root_node.children
-        if child.type == "expression_statement"
-        and any(c.type in ("assignment", "augmented_assignment") for c in child.children)
-    ]
+def _top_level_assignment_blocks_python(root_node: Node) -> list[list[Node]]:
+    """Runs of consecutive module-level ``x = ...`` / ``x: T = ...`` / ``x += ...``.
+
+    Comments between assignments stay in the run; any other statement ends it.
+    """
+    blocks: list[list[Node]] = []
+    current: list[Node] = []
+    for child in root_node.children:
+        if child.type == "expression_statement" and any(
+            c.type in ("assignment", "augmented_assignment") for c in child.children
+        ):
+            current.append(child)
+        elif child.type != "comment" and current:
+            blocks.append(current)
+            current = []
+    if current:
+        blocks.append(current)
+    return blocks
 
 
 def _extract_local_imports_python(node: Node, source_bytes: bytes) -> list[str]:
@@ -233,19 +243,23 @@ def parse_file(
 
     # Files with functions/classes: keep top-level assignments (e.g.
     # ``settings = Settings()``) in a module chunk so imports of them resolve.
-    assignments = _top_level_assignments_python(root) if language == Language.PYTHON else []
-    if chunks and assignments:
-        chunks.append(
+    # One chunk per contiguous block, so context never spans the whole file.
+    blocks = _top_level_assignment_blocks_python(root) if language == Language.PYTHON else []
+    if chunks and blocks:
+        chunks.extend(
             CodeChunk(
                 file_path=rel_path,
                 chunk_type=ChunkType.MODULE,
                 name=Path(file_path).stem,
-                content="\n".join(_node_text(n, source_bytes) for n in assignments),
-                start_line=assignments[0].start_point[0] + 1,
-                end_line=assignments[-1].end_point[0] + 1,
+                content=source_bytes[block[0].start_byte : block[-1].end_byte].decode(
+                    "utf-8", errors="replace"
+                ),
+                start_line=block[0].start_point[0] + 1,
+                end_line=block[-1].end_point[0] + 1,
                 language=language,
                 imports=file_imports,
             )
+            for block in blocks
         )
 
     # If we found no function/class chunks, emit a single module-level chunk
