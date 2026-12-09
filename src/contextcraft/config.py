@@ -18,6 +18,8 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from contextcraft.security import validate_ollama_base_url
 
 OPENAI_EMBEDDING_MODEL = "text-embedding-3-small"  # 1536 dims, matches VECTOR(1536)
+# Gemini embedding model names, current and old, that must never reach OpenAI.
+GEMINI_EMBEDDING_NAMES = ("gemini", "text-embedding-004", "embedding-001")
 
 # Gemini chat models a single question may opt into (`ask --model`, POST /ask "model").
 GeminiChatModel = Literal["gemini-3.5-flash-lite", "gemini-4-hydrogen"]
@@ -116,7 +118,7 @@ class Settings(BaseSettings):
         if self.embedding_provider == "openai":
             if "embedding_model" not in self.model_fields_set:
                 self.embedding_model = OPENAI_EMBEDDING_MODEL
-            elif self.embedding_model.startswith("gemini"):
+            elif self.embedding_model.startswith(GEMINI_EMBEDDING_NAMES):
                 raise ValueError(
                     f"CONTEXTCRAFT_EMBEDDING_MODEL={self.embedding_model} is a Gemini embedding "
                     "model; with CONTEXTCRAFT_EMBEDDING_PROVIDER=openai set an OpenAI model "
