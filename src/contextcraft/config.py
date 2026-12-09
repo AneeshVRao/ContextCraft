@@ -44,7 +44,6 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     gemini_api_key: str = ""
     embedding_model: str = "text-embedding-004"  # Gemini default
-    embedding_dimensions: int = 768  # Gemini text-embedding-004 dim
     embedding_batch_size: int = 100
     embedding_max_concurrent: int = 5
 
@@ -66,7 +65,6 @@ class Settings(BaseSettings):
     rerank_enabled: bool = True
     cohere_api_key: str = ""
     rerank_model: str = "rerank-english-v3.0"
-    rerank_top_n: int = 8
 
     # --- Indexing --------------------------------------------------------
     max_chunk_tokens: int = 800
@@ -99,7 +97,6 @@ class Settings(BaseSettings):
 
     # --- Logging ---------------------------------------------------------
     log_level: str = "INFO"
-    log_json: bool = False
 
     @field_validator("allowed_origins", "allowed_index_roots", mode="before")
     @classmethod

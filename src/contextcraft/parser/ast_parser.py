@@ -13,7 +13,7 @@ import asyncio
 import logging
 import warnings
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 
 import tree_sitter_languages
 from tree_sitter import Node, Parser
@@ -70,14 +70,6 @@ def _get_parser(language: Language, file_path: Path | None = None) -> Parser:
         warnings.simplefilter("ignore", FutureWarning)
         parser = tree_sitter_languages.get_parser(grammar_name)
     return cast(Parser, parser)
-
-
-def _get_ts_language(language: Language) -> Any:
-    """Return the tree-sitter ``Language`` object for *language*."""
-    grammar_name = LANGUAGE_GRAMMAR_MAP[language]
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", FutureWarning)
-        return tree_sitter_languages.get_language(grammar_name)
 
 
 def _node_name(node: Node, language: Language) -> str:
@@ -144,20 +136,6 @@ def _extract_local_imports_python(node: Node, source_bytes: bytes) -> list[str]:
         else:
             found.extend(_extract_local_imports_python(child, source_bytes))
     return found
-
-
-def _extract_docstring_python(node: Node, source_bytes: bytes) -> str | None:
-    """Return the docstring of a Python function/class if present."""
-    body = node.child_by_field_name("body")
-    if body is None:
-        return None
-    for child in body.children:
-        if child.type == "expression_statement":
-            for sub in child.children:
-                if sub.type == "string":
-                    return sub.text.decode("utf-8")
-        break  # only check the first statement
-    return None
 
 
 def _find_parent_class(node: Node) -> str | None:

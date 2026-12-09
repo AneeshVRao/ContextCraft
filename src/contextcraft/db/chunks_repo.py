@@ -180,33 +180,6 @@ async def get_embeddings_by_hash(repo_id: UUID) -> dict[str, list[float]]:
     return {r["content_hash"]: json.loads(r["embedding"]) for r in rows}
 
 
-async def get_content_hashes(repo_id: UUID) -> dict[str, set[str]]:
-    """Return a mapping of ``{file_path: {content_hash, …}}`` for all chunks
-    in the repository.  Used to detect which files need re-indexing."""
-    pool = await get_pool()
-    rows = await pool.fetch(
-        "SELECT file_path, content_hash FROM code_chunks WHERE repo_id = $1",
-        repo_id,
-    )
-    result: dict[str, set[str]] = {}
-    for row in rows:
-        result.setdefault(row["file_path"], set()).add(row["content_hash"])
-    return result
-
-
-async def delete_chunks_by_file(repo_id: UUID, file_path: str) -> int:
-    """Delete all chunks for a specific file.  Returns deleted count."""
-    pool = await get_pool()
-    result = await pool.execute(
-        "DELETE FROM code_chunks WHERE repo_id = $1 AND file_path = $2",
-        repo_id,
-        file_path,
-    )
-    count = int(result.split()[-1])
-    logger.debug("Deleted %d chunks for %s", count, file_path)
-    return count
-
-
 async def delete_chunks_by_repo(
     repo_id: UUID,
     file_paths: list[str] | None = None,

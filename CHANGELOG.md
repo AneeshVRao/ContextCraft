@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- **Dead code removed** — `search/vector_search.py`, `search/bm25_search.py` (superseded by `search/hybrid.py`), `get_content_hashes`, `delete_chunks_by_file`, `_get_ts_language`, `_extract_docstring_python`, the empty `api/routes/` package and the unused settings `embedding_dimensions`, `rerank_top_n` and `log_json` (`CONTEXTCRAFT_EMBEDDING_DIMENSIONS`, `CONTEXTCRAFT_RERANK_TOP_N` and `CONTEXTCRAFT_LOG_JSON` had no effect).
 - **Gemini network retries** — a timeout or connection reset while embedding now retries that request with exponential backoff (2 s, 4 s; at most 3 tries), separately from the 429 handling, instead of failing the whole index.
 - **Web UI warnings** — `warning` SSE events (e.g. "reranker unavailable, using RRF order") are now shown above the answer instead of being dropped.
 - **`POST /index` errors** — a path outside `CONTEXTCRAFT_ALLOWED_INDEX_ROOTS` now gets the same 403 whether or not it exists (the roots are checked before the path), and a failed background index is logged with its traceback. The CLI, not `_index_async`, now turns a daily-quota stop into exit code 1.
