@@ -36,7 +36,7 @@ from rich.table import Table
 from contextcraft.config import settings
 from contextcraft.db import chunks_repo
 from contextcraft.db.connection import close_pool, get_pool, run_migrations
-from contextcraft.embeddings.base import BaseEmbedder
+from contextcraft.embeddings.base import BaseEmbedder, EmbeddingQuotaExhaustedError
 from contextcraft.git.async_git import run_git
 from contextcraft.git.blame import get_chunk_blame, get_file_blame
 from contextcraft.git.history import get_file_history
@@ -302,7 +302,12 @@ async def _index_async(
             batch_size = settings.embedding_batch_size
             for i in range(0, len(texts), batch_size):
                 batch = texts[i : i + batch_size]
-                embeddings = await embedder.embed(batch)
+                try:
+                    embeddings = await embedder.embed(batch)
+                except EmbeddingQuotaExhaustedError as e:
+                    progress.stop()
+                    console.print(f"  [red]✗ {e}[/red]")
+                    raise typer.Exit(1) from e
                 for j, emb in enumerate(embeddings):
                     all_chunks[i + j].embedding = emb
                 progress.advance(embed_task, len(batch))
