@@ -69,7 +69,7 @@ class Settings(BaseSettings):
 
     rerank_enabled: bool = True
     cohere_api_key: str = ""
-    rerank_model: str = "rerank-english-v3.0"
+    rerank_model: str = "rerank-v5.0-pro"  # or "rerank-v5.0-fast" for lower latency
 
     # --- Indexing --------------------------------------------------------
     max_chunk_tokens: int = 800

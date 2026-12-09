@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Docker hardening** — Multi-stage image runs as non-root `appuser`; `PORT` env respected in CMD.
 
 ### Changed
+- **Default reranker** — `rerank-v5.0-pro` replaces `rerank-english-v3.0`; set `CONTEXTCRAFT_RERANK_MODEL=rerank-v5.0-fast` for lower latency. The Cohere `rerank` call is unchanged (Rerank 5 uses the same endpoint and request format).
 - **Default Gemini chat model** — `gemini-3.5-flash-lite` replaces `gemini-1.5-flash`.
 - **Gemini embedding task instructions** — chunks are embedded as `title: none | text: …` and questions as `task: code retrieval | query: …`, the asymmetric retrieval forms Google documents for `gemini-embedding-2`. This changes every vector: the first index after upgrading must be a full index, or `--re-embed` if vectors already exist.
 - **Default embedding model** — `gemini-embedding-2` replaces `text-embedding-004` (still 1536 dimensions). Existing vectors come from the old model: run `contextcraft index <path> --re-embed` once.

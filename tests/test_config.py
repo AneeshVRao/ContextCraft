@@ -64,3 +64,7 @@ def test_openai_with_a_gemini_model_is_refused(monkeypatch: pytest.MonkeyPatch) 
 
 def test_default_gemini_chat_model(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _bare_settings(monkeypatch).gemini_chat_model == "gemini-3.5-flash-lite"
+
+
+def test_default_rerank_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _bare_settings(monkeypatch).rerank_model == "rerank-v5.0-pro"
