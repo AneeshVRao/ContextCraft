@@ -135,3 +135,14 @@ async def test_ask_is_quiet_when_the_fingerprint_matches(
     out = _recorded_console(monkeypatch)
     await cli._ask_async("q", None, False, None, True, False)
     assert "different embedding model" not in out.export_text()
+
+
+def test_stale_warning_quotes_paths_with_spaces() -> None:
+    """The suggested command must survive a paste into PowerShell or bash."""
+    from contextcraft.embeddings.base import stale_embedding_warning
+
+    spaced = Repository(name="r", local_path=r"C:\My Projects\r")
+    plain = Repository(name="p", local_path=r"C:\src\p")
+    warning = stale_embedding_warning([spaced, plain]) or ""
+    assert r'contextcraft index "C:\My Projects\r"' in warning
+    assert r"contextcraft index C:\src\p" in warning
