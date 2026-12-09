@@ -358,6 +358,27 @@ class TestPreciseImportEdges(unittest.TestCase):
         ]
         assert _edges(chunks) == set()
 
+    def test_name_links_only_the_module_block_assigning_it(self) -> None:
+        mod = ChunkType.MODULE
+        log_block = _make_chunk(
+            "src/pkg/config.py", name="config", chunk_type=mod, content="logger = get()"
+        )
+        settings_block = _make_chunk(
+            "src/pkg/config.py",
+            name="config",
+            chunk_type=mod,
+            content="settings = Settings()\nTIMEOUT: float = 3.0",
+        )
+        user = _make_chunk(
+            "src/pkg/app.py",
+            name="a",
+            content="def a(): settings.x",
+            imports=["from pkg.config import settings"],
+        )
+        chunks = [log_block, settings_block, user]
+        edges = resolve_all(chunks, build_chunk_registry(chunks))
+        assert [e.target_chunk_id for e in edges] == [settings_block.id]
+
     def test_init_reexport_followed_at_half_confidence(self) -> None:
         chunks = [
             _make_chunk(
