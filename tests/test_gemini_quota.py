@@ -147,3 +147,12 @@ async def test_blank_text_still_skips_the_api(sleeps: list[float]) -> None:
     emb, sent = _recording_embedder()
     assert await emb.embed(["  \n"]) == [[0.0] * 1536]
     assert sent == []
+
+
+async def test_older_models_get_no_task_prefixes(sleeps: list[float]) -> None:
+    """A .env still pinning text-embedding-004 keeps its unprefixed vector space."""
+    emb, sent = _recording_embedder()
+    emb.model = "text-embedding-004"
+    await emb.embed(["def f(): pass"])
+    await emb.embed_query("where is auth?")
+    assert sent == ["def f(): pass", "where is auth?"]

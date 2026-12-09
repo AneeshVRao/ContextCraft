@@ -55,6 +55,7 @@ def _quota_details(err: errors.APIError) -> tuple[bool, float | None]:
 
 # Asymmetric retrieval forms for gemini-embedding-2 (ai.google.dev embeddings docs,
 # "Code retrieval" row). Our chunks have no title, which the docs spell "none".
+# Older models (a .env pinning text-embedding-004) get no prefix, keeping their vectors valid.
 DOCUMENT_PREFIX = "title: none | text: "
 QUERY_PREFIX = "task: code retrieval | query: "
 
@@ -74,11 +75,14 @@ class GeminiEmbedder(BaseEmbedder):
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         """Embed code chunks (documents) for indexing."""
-        return await self._embed(texts, DOCUMENT_PREFIX)
+        return await self._embed(texts, self._prefix(DOCUMENT_PREFIX))
 
     async def embed_query(self, text: str) -> list[float]:
         """Embed a search question."""
-        return (await self._embed([text], QUERY_PREFIX))[0]
+        return (await self._embed([text], self._prefix(QUERY_PREFIX)))[0]
+
+    def _prefix(self, prefix: str) -> str:
+        return prefix if self.model.startswith("gemini-embedding-2") else ""
 
     async def _embed(self, texts: list[str], prefix: str) -> list[list[float]]:
         """Embed ``prefix + text`` for each text using Gemini.
@@ -157,6 +161,6 @@ class GeminiEmbedder(BaseEmbedder):
             raise
 
     async def embed_single(self, text: str) -> list[float]:
-        """Embed a single text string."""
+        """Embed one text in the document form; use ``embed_query`` for questions."""
         vectors = await self.embed([text])
         return vectors[0]
