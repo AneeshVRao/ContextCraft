@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- `CONTEXTCRAFT_ALLOWED_ORIGINS` written comma-separated (as in `.env.example`) no longer crashes settings loading with `SettingsError`.
 - **Web UI version footer** — shows the API version from `GET /health` (via a new `/api/health` proxy route) instead of a hardcoded `v0.1.0`.
 - **Multi-repo context** — surrounding lines are read from each chunk's own repository (`repo_id → local_path`) in both the CLI and the API, instead of always from the first repo.
 - **LLM errors mid-stream** — `POST /ask` now sends `{type: "error", content}` with a safe message, then `done` (the raw error is only logged); the web UI shows it instead of hanging.
