@@ -30,7 +30,7 @@ from sse_starlette.sse import EventSourceResponse
 from contextcraft.config import GeminiChatModel, settings
 from contextcraft.db import chunks_repo
 from contextcraft.db.connection import close_pool, run_migrations
-from contextcraft.embeddings.base import BaseEmbedder
+from contextcraft.embeddings.base import BaseEmbedder, stale_embedding_warning
 from contextcraft.embeddings.gemini import GeminiEmbedder
 from contextcraft.embeddings.openai import OpenAIEmbedder
 from contextcraft.llm.base import BaseLLM
@@ -338,8 +338,10 @@ Be concise but thorough. Use markdown formatting."""
 
             llm = OpenAILLM()
 
-        if rerank_warning:
-            yield _sse("warning", content=rerank_warning)
+        # One event: the web UI shows only the latest warning.
+        warning = " ".join(w for w in (stale_embedding_warning(target_repos), rerank_warning) if w)
+        if warning:
+            yield _sse("warning", content=warning)
 
         try:
             async for token in llm.stream(system_prompt, user_message):

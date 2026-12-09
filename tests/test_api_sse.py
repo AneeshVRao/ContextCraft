@@ -13,6 +13,7 @@ import pytest
 
 import contextcraft.llm.gemini as gemini_llm
 from contextcraft.api import main as api
+from contextcraft.embeddings.base import embedding_fingerprint
 from contextcraft.models import ChunkType, CodeChunk, Language, Repository, SearchResult
 
 
@@ -37,7 +38,12 @@ class _LLM:
 
 @pytest.fixture
 def stubbed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> CodeChunk:
-    repo = Repository(id=uuid4(), name="demo", local_path=str(tmp_path))
+    repo = Repository(
+        id=uuid4(),
+        name="demo",
+        local_path=str(tmp_path),
+        embedding_fingerprint=embedding_fingerprint(),
+    )
     chunk = CodeChunk(
         repo_id=repo.id,
         file_path="pkg/a.py",
@@ -217,3 +223,18 @@ async def test_ask_model_with_a_non_gemini_provider_is_400(
     resp = await _ask(model="gemini-4-hydrogen")
     assert resp.status_code == 400
     assert "gemini" in resp.json()["detail"].lower()
+
+
+async def test_ask_warns_when_the_repo_was_embedded_differently(
+    stubbed: CodeChunk, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(api.settings, "embedding_model", "gemini-embedding-3")
+    resp = await _ask()
+    events = [
+        json.loads(line[len("data:") :])
+        for line in resp.text.splitlines()
+        if line.startswith("data:")
+    ]
+    assert [e["type"] for e in events] == ["warning", "token", "token", "sources", "done"]
+    assert events[0]["content"].startswith("demo: indexed with a different embedding model")
+    assert f"contextcraft index {tmp_path}" in events[0]["content"]
