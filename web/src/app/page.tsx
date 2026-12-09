@@ -20,6 +20,7 @@ export default function Home() {
   const [answer, setAnswer] = useState("");
   const [sources, setSources] = useState<SourceChunk[]>([]);
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState("");
   const [apiVersion, setApiVersion] = useState<string | null>(null);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -62,6 +63,7 @@ export default function Home() {
     setAnswer("");
     setSources([]);
     setError("");
+    setWarning("");
     setIsAsking(true);
 
     try {
@@ -107,6 +109,8 @@ export default function Home() {
                   setAnswer(currentAnswer);
                 } else if (data.type === "sources" && data.sources) {
                   setSources(data.sources);
+                } else if (data.type === "warning" && data.content) {
+                  setWarning(data.content);
                 } else if (data.type === "error") {
                   setError(data.content || "The model failed while answering.");
                 }
@@ -219,6 +223,11 @@ export default function Home() {
                   </div>
                 ) : (
                   <>
+                    {warning && (
+                      <div role="status" style={{ color: "var(--warning)", marginBottom: "0.5rem" }}>
+                        Note: {warning}
+                      </div>
+                    )}
                     <div className={styles.answerText}>{answer}</div>
                     
                     {isAsking && !answer && (
