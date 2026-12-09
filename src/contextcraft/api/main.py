@@ -27,7 +27,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 from sse_starlette.sse import EventSourceResponse
 
-from contextcraft.config import settings
+from contextcraft.config import GeminiChatModel, settings
 from contextcraft.db import chunks_repo
 from contextcraft.db.connection import close_pool, run_migrations
 from contextcraft.embeddings.base import BaseEmbedder
@@ -93,6 +93,7 @@ class AskRequest(BaseModel):
     all_repos: bool = False
     top_k: int = 10
     expand_deps: bool = False
+    model: GeminiChatModel | None = None  # Gemini provider only
 
 
 class RepoResponse(BaseModel):
@@ -207,6 +208,8 @@ async def ask_question(request: Request, body: AskRequest) -> EventSourceRespons
     question = sanitize_query(body.question)
     if not question:
         raise HTTPException(status_code=400, detail="Question must not be empty")
+    if body.model and settings.llm_provider != "gemini":
+        raise HTTPException(status_code=400, detail="model applies only to the Gemini LLM provider")
 
     if settings.embedding_provider == "openai" and not settings.openai_api_key:
         raise HTTPException(status_code=503, detail="OPENAI_API_KEY not configured")
@@ -329,7 +332,7 @@ Be concise but thorough. Use markdown formatting."""
         elif settings.llm_provider == "gemini":
             from contextcraft.llm.gemini import GeminiLLM
 
-            llm = GeminiLLM()
+            llm = GeminiLLM(model=body.model)
         else:
             from contextcraft.llm.openai import OpenAILLM
 

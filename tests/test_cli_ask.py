@@ -8,6 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+import typer
 
 from contextcraft.cli import main as cli
 from contextcraft.models import ChunkType, CodeChunk, Language, Repository, SearchResult
@@ -68,3 +69,37 @@ def embedder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Embedder:
 async def test_ask_embeds_the_question_as_a_query(embedder: _Embedder) -> None:
     await cli._ask_async("where is f?", None, False, None, True, False)
     assert embedder.queries == ["where is f?"]
+
+
+async def test_ask_model_reaches_the_llm_factory(
+    embedder: _Embedder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[str | None] = []
+
+    def get_llm(model: str | None = None) -> _LLM:
+        seen.append(model)
+        return _LLM()
+
+    monkeypatch.setattr(cli, "_get_llm", get_llm)
+    monkeypatch.setattr(cli.settings, "llm_provider", "gemini")
+    await cli._ask_async("q", None, False, None, True, False, model="gemini-4-hydrogen")
+    assert seen == ["gemini-4-hydrogen"]
+
+
+@pytest.mark.parametrize(
+    ("provider", "model"), [("gemini", "gpt-4o"), ("openai", "gemini-4-hydrogen")]
+)
+async def test_ask_refuses_a_bad_model_before_any_work(
+    embedder: _Embedder, monkeypatch: pytest.MonkeyPatch, provider: str, model: str
+) -> None:
+    monkeypatch.setattr(cli.settings, "llm_provider", provider)
+    with pytest.raises(typer.Exit):
+        await cli._ask_async("q", None, False, None, True, False, model=model)
+    assert embedder.queries == []
+
+
+def test_get_llm_passes_the_model_to_gemini(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli.settings, "llm_provider", "gemini")
+    monkeypatch.setattr(cli.settings, "gemini_api_key", "test")
+    assert cli._get_llm("gemini-4-hydrogen").model == "gemini-4-hydrogen"  # type: ignore[attr-defined]
+    assert cli._get_llm().model == cli.settings.gemini_chat_model  # type: ignore[attr-defined]

@@ -27,6 +27,9 @@ class _Embedder:
 
 
 class _LLM:
+    def __init__(self, model: str | None = None) -> None:
+        pass
+
     async def stream(self, system_prompt: str, user_message: str) -> AsyncIterator[str]:
         for tok in ("Hello", " world"):
             yield tok
@@ -64,10 +67,10 @@ def stubbed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> CodeChunk:
     return chunk
 
 
-async def _ask() -> httpx.Response:
+async def _ask(**body: Any) -> httpx.Response:
     transport = httpx.ASGITransport(app=api.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
-        return await client.post("/ask", json={"question": "what is f?"})
+        return await client.post("/ask", json={"question": "what is f?", **body})
 
 
 async def test_ask_passes_rate_limiter(stubbed: CodeChunk) -> None:
@@ -106,6 +109,9 @@ async def test_ask_streams_json_events(stubbed: CodeChunk) -> None:
 
 
 class _FailingLLM:
+    def __init__(self, model: str | None = None) -> None:
+        pass
+
     async def stream(self, system_prompt: str, user_message: str) -> AsyncIterator[str]:
         yield "Partial"
         raise RuntimeError("quota exceeded for key AIza-secret")
@@ -151,6 +157,9 @@ async def test_multi_repo_context_reads_each_repo(
     seen: list[str] = []
 
     class _CaptureLLM:
+        def __init__(self, model: str | None = None) -> None:
+            pass
+
         async def stream(self, system_prompt: str, user_message: str) -> AsyncIterator[str]:
             seen.append(user_message)
             yield "ok"
@@ -175,3 +184,36 @@ async def test_multi_repo_context_reads_each_repo(
         resp = await client.post("/ask", json={"question": "f?", "all_repos": True})
     assert resp.status_code == 200
     assert "A-only" in seen[0] and "B-only" in seen[0]
+
+
+class _RecordingLLM(_LLM):
+    models: ClassVar[list[str | None]] = []
+
+    def __init__(self, model: str | None = None) -> None:
+        self.models.append(model)
+
+
+async def test_ask_model_opts_into_hydrogen(
+    stubbed: CodeChunk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gemini_llm, "GeminiLLM", _RecordingLLM)
+    _RecordingLLM.models.clear()
+    assert (await _ask(model="gemini-4-hydrogen")).status_code == 200
+    assert (await _ask()).status_code == 200
+    assert _RecordingLLM.models == ["gemini-4-hydrogen", None]
+
+
+async def test_ask_model_outside_the_allowlist_is_422(stubbed: CodeChunk) -> None:
+    assert (await _ask(model="gpt-4o")).status_code == 422
+
+
+async def test_ask_model_with_a_non_gemini_provider_is_400(
+    stubbed: CodeChunk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import contextcraft.llm.anthropic as anthropic_llm
+
+    monkeypatch.setattr(anthropic_llm, "AnthropicLLM", _LLM)  # never reach the real API
+    monkeypatch.setattr(api.settings, "llm_provider", "anthropic")
+    resp = await _ask(model="gemini-4-hydrogen")
+    assert resp.status_code == 400
+    assert "gemini" in resp.json()["detail"].lower()

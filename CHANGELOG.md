@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Per-question Gemini model** — `contextcraft ask --model gemini-4-hydrogen` and a `model` field on `POST /ask` opt one question into `gemini-4-hydrogen`. Only `gemini-3.5-flash-lite` and `gemini-4-hydrogen` are accepted (CLI exits 1, API returns 422), and only with the Gemini LLM provider (API returns 400 otherwise).
 - **`POST /index` access control** — requires `Authorization: Bearer <CONTEXTCRAFT_API_TOKEN>` when the token is set; otherwise only paths inside `CONTEXTCRAFT_ALLOWED_INDEX_ROOTS` are accepted. With neither set, `/index` is refused.
 - **Gemini provider** — Default embeddings (`text-embedding-004`) and chat (`gemini-1.5-flash`) via `google-genai`; zero-cost local dev with a free AI Studio key.
 - **Production startup checks** (`startup.py`) — API lifespan verifies PostgreSQL, pgvector extension, provider API keys, and Ollama reachability when configured.
@@ -21,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Docker hardening** — Multi-stage image runs as non-root `appuser`; `PORT` env respected in CMD.
 
 ### Changed
+- **Default Gemini chat model** — `gemini-3.5-flash-lite` replaces `gemini-1.5-flash`.
 - **Gemini embedding task instructions** — chunks are embedded as `title: none | text: …` and questions as `task: code retrieval | query: …`, the asymmetric retrieval forms Google documents for `gemini-embedding-2`. This changes every vector: the first index after upgrading must be a full index, or `--re-embed` if vectors already exist.
 - **Default embedding model** — `gemini-embedding-2` replaces `text-embedding-004` (still 1536 dimensions). Existing vectors come from the old model: run `contextcraft index <path> --re-embed` once.
 - **Ranked dependency expansion** — `--with-deps` / `expand_deps` rank dependency chunks by cosine similarity to the question, take at most 2 per source chunk, then keep the top 10 (was an unranked `LIMIT 10`).

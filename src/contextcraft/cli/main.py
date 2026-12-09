@@ -12,6 +12,7 @@ import asyncio
 import logging
 import sys
 from pathlib import Path
+from typing import get_args
 
 # Force UTF-8 encoding for standard output to avoid UnicodeEncodeError in Windows
 if sys.stdout.encoding.lower() != "utf-8":
@@ -33,7 +34,7 @@ from rich.progress import (
 )
 from rich.table import Table
 
-from contextcraft.config import settings
+from contextcraft.config import GeminiChatModel, settings
 from contextcraft.db import chunks_repo
 from contextcraft.db.connection import close_pool, get_pool, run_migrations
 from contextcraft.embeddings.base import BaseEmbedder, EmbeddingQuotaExhaustedError
@@ -453,9 +454,15 @@ def ask(
     with_deps: bool = typer.Option(
         False, "--with-deps", help="Expand context with 1-hop dependency chunks"
     ),
+    model: str | None = typer.Option(
+        None,
+        "--model",
+        "-m",
+        help=f"Gemini chat model for this question: {', '.join(get_args(GeminiChatModel))}",
+    ),
 ) -> None:
     """Ask a question about an indexed codebase."""
-    asyncio.run(_ask_async(question, repos, all_repos, top_k, no_rerank, with_deps))
+    asyncio.run(_ask_async(question, repos, all_repos, top_k, no_rerank, with_deps, model))
 
 
 async def _ask_async(
@@ -465,7 +472,17 @@ async def _ask_async(
     top_k: int | None,
     no_rerank: bool,
     with_deps: bool,
+    model: str | None = None,
 ) -> None:
+    if model is not None:
+        if settings.llm_provider != "gemini":
+            console.print("[red]--model applies only to the Gemini LLM provider.[/red]")
+            raise typer.Exit(1)
+        if model not in get_args(GeminiChatModel):
+            allowed = ", ".join(get_args(GeminiChatModel))
+            console.print(f"[red]Unknown --model {model!r}; choose one of: {allowed}[/red]")
+            raise typer.Exit(1)
+
     question = sanitize_query(question)
     if not question:
         console.print("[red]Question must not be empty.[/red]")
@@ -593,7 +610,7 @@ async def _ask_async(
     user_message = f"## Code Context\n\n{context}\n\n## Question\n\n{question}"
 
     # Get LLM provider
-    llm = _get_llm()
+    llm = _get_llm(model)
 
     # Stream response
     console.print("[bold]Answer:[/bold]\n")
@@ -660,8 +677,8 @@ async def _status_async() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _get_llm() -> BaseLLM:
-    """Return the configured LLM provider."""
+def _get_llm(model: str | None = None) -> BaseLLM:
+    """Return the configured LLM provider; ``model`` overrides the Gemini chat model."""
     if settings.llm_provider == "anthropic":
         from contextcraft.llm.anthropic import AnthropicLLM
 
@@ -673,7 +690,7 @@ def _get_llm() -> BaseLLM:
     elif settings.llm_provider == "gemini":
         from contextcraft.llm.gemini import GeminiLLM
 
-        return GeminiLLM()
+        return GeminiLLM(model=model)
     else:
         from contextcraft.llm.openai import OpenAILLM
 
