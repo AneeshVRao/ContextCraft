@@ -32,15 +32,15 @@ async def run_graph_migration() -> None:
     logger.info("chunk_edges migration applied")
 
 
-async def insert_edges(edges: list[ChunkEdge]) -> int:
+async def insert_edges(edges: list[ChunkEdge], conn: asyncpg.Connection | None = None) -> int:
     """Bulk-insert dependency edges. Returns inserted count.
 
-    Uses ON CONFLICT to skip duplicates.
+    Uses ON CONFLICT to skip duplicates. Pass *conn* to run inside the
+    caller's transaction.
     """
     if not edges:
         return 0
 
-    pool = await get_pool()
     records = [
         (
             edge.source_chunk_id,
@@ -51,16 +51,16 @@ async def insert_edges(edges: list[ChunkEdge]) -> int:
         for edge in edges
     ]
 
-    async with pool.acquire() as conn:
-        await conn.executemany(
-            """
+    db = conn or await get_pool()
+    await db.executemany(
+        """
             INSERT INTO chunk_edges (source_chunk_id, target_chunk_id, edge_type, confidence)
             VALUES ($1, $2, $3, $4)
             ON CONFLICT (source_chunk_id, target_chunk_id, edge_type) DO UPDATE
                 SET confidence = EXCLUDED.confidence
             """,
-            records,
-        )
+        records,
+    )
 
     logger.info("Inserted %d edges", len(records))
     return len(records)
