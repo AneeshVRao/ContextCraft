@@ -66,3 +66,54 @@ def test_settings_parse_comma_separated_roots(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setenv("CONTEXTCRAFT_ALLOWED_INDEX_ROOTS", "/a, /b")
     assert Settings().allowed_index_roots == ["/a", "/b"]
+
+
+async def test_outside_roots_same_error_whether_or_not_path_exists(
+    indexed: list[Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "root").mkdir()
+    (tmp_path / "exists").mkdir()
+    monkeypatch.setattr(api.settings, "allowed_index_roots", [str(tmp_path / "root")])
+    existing = await _post(tmp_path / "exists")
+    missing = await _post(tmp_path / "missing")
+    assert existing.status_code == missing.status_code == 403
+    assert existing.json() == missing.json()
+
+
+async def test_background_failure_is_logged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def failing_index(repo_path: Path, **_: Any) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(cli, "_index_async", failing_index)
+    monkeypatch.setattr(api.settings, "api_token", "")
+    monkeypatch.setattr(api.settings, "allowed_index_roots", [str(tmp_path)])
+    transport = httpx.ASGITransport(app=api.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+        resp = await client.post("/index", json={"repo_path": str(tmp_path)})
+    assert resp.status_code == 200
+    await asyncio.gather(*api._background_tasks, return_exceptions=True)
+    await asyncio.sleep(0)  # let done-callbacks run
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert any("boom" in (r.exc_text or r.getMessage()) for r in errors)
+
+
+def test_cli_index_reports_quota_exhaustion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typer.testing import CliRunner
+
+    from contextcraft.embeddings.base import EmbeddingQuotaExhaustedError
+
+    async def quota_index(*_: Any) -> None:
+        raise EmbeddingQuotaExhaustedError("Gemini daily embedding quota exhausted")
+
+    async def no_pool() -> None:
+        return None
+
+    monkeypatch.setattr(cli, "_index_async", quota_index)
+    monkeypatch.setattr(cli, "close_pool", no_pool)
+    result = CliRunner().invoke(cli.app, ["index", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "quota exhausted" in result.output
