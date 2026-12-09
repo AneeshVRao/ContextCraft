@@ -99,6 +99,7 @@ class TestResolveImports(unittest.TestCase):
         """from contextcraft.config import settings → config.py"""
         source = _make_chunk(
             "db/connection.py",
+            content="def connect(): return settings.database_url",
             imports=["from contextcraft.config import settings"],
         )
         edges = resolve_imports(source, self.registry)
@@ -111,6 +112,7 @@ class TestResolveImports(unittest.TestCase):
         """Multiple imports from different modules."""
         source = _make_chunk(
             "cli/main.py",
+            content="def main(): settings; CodeChunk",
             imports=[
                 "from contextcraft.config import settings",
                 "from contextcraft.models import CodeChunk",
@@ -149,22 +151,11 @@ class TestResolveImports(unittest.TestCase):
         edges = resolve_imports(source, self.registry)
         assert len(edges) == 0
 
-    def test_init_reexport_gets_half_confidence(self) -> None:
-        """Imports via __init__.py re-exports get confidence=0.5."""
-        init_chunk = _make_chunk("src/contextcraft/reranker/__init__.py", name="__init__")
-        registry = build_chunk_registry([init_chunk])
-        source = _make_chunk(
-            "test.py",
-            imports=["from contextcraft.reranker import BaseReranker"],
-        )
-        edges = resolve_imports(source, registry)
-        assert len(edges) == 1
-        assert edges[0].confidence == 0.5
-
     def test_no_duplicate_edges(self) -> None:
         """Same target should not produce duplicate edges."""
         source = _make_chunk(
             "test.py",
+            content="def f(): settings",
             imports=[
                 "from contextcraft.config import settings",
                 "from contextcraft.config import settings",
@@ -297,10 +288,103 @@ class TestRealSourceLayout(unittest.TestCase):
             for e in edges
             if e.edge_type == "imports"
         }
-        assert ("src/contextcraft/api/main.py", "src/contextcraft/config.py") in pairs
+        assert ("src/contextcraft/api/main.py", "src/contextcraft/search/hybrid.py") in pairs
 
     def test_any_package_name_resolves(self) -> None:
         target = _make_chunk("mypkg/util.py", name="helper")
-        source = _make_chunk("mypkg/app.py", imports=["from mypkg.util import helper"])
+        source = _make_chunk(
+            "mypkg/app.py", content="def run(): helper()", imports=["from mypkg.util import helper"]
+        )
         edges = resolve_imports(source, build_chunk_registry([target, source]))
         assert [e.target_chunk_id for e in edges] == [target.id]
+
+
+def _edges(chunks: list[CodeChunk]) -> set[tuple[str, str, float]]:
+    """(source name, target name, confidence) for every import edge."""
+    names = {c.id: c.name for c in chunks}
+    return {
+        (names[e.source_chunk_id], names[e.target_chunk_id], e.confidence)
+        for e in resolve_all(chunks, build_chunk_registry(chunks))
+        if e.edge_type == "imports"
+    }
+
+
+@pytest.mark.unit
+class TestPreciseImportEdges(unittest.TestCase):
+    """Edges go from the chunks that use a name to the chunk that defines it."""
+
+    def test_from_import_links_only_named_def_from_users(self) -> None:
+        imp = ["from pkg.util import foo"]
+        chunks = [
+            _make_chunk("src/pkg/util.py", name="foo", content="def foo(): ..."),
+            _make_chunk("src/pkg/util.py", name="bar", content="def bar(): ..."),
+            _make_chunk("src/pkg/app.py", name="uses", content="def uses(): foo()", imports=imp),
+            _make_chunk("src/pkg/app.py", name="idle", content="def idle(): food()", imports=imp),
+        ]
+        assert _edges(chunks) == {("uses", "foo", 1.0)}
+
+    def test_parenthesised_and_aliased_names(self) -> None:
+        imp = ["from pkg.util import (\n    foo as f,\n    bar,\n)"]
+        chunks = [
+            _make_chunk("src/pkg/util.py", name="foo", content="def foo(): ..."),
+            _make_chunk("src/pkg/util.py", name="bar", content="def bar(): ..."),
+            _make_chunk("src/pkg/app.py", name="a", content="def a(): f(); bar()", imports=imp),
+        ]
+        assert _edges(chunks) == {("a", "foo", 1.0), ("a", "bar", 1.0)}
+
+    def test_module_import_uses_attribute_or_module_chunk(self) -> None:
+        chunks = [
+            _make_chunk("src/pkg/util.py", name="foo", content="def foo(): ..."),
+            _make_chunk("src/pkg/util.py", name="bar", content="def bar(): ..."),
+            _make_chunk("src/pkg/consts.py", name="consts", chunk_type=ChunkType.MODULE),
+            _make_chunk(
+                "src/pkg/app.py",
+                name="a",
+                content="def a(): util.foo(); pkg.consts.X",
+                imports=["from pkg import util", "import pkg.consts"],
+            ),
+        ]
+        assert _edges(chunks) == {("a", "foo", 1.0), ("a", "consts", 1.0)}
+
+    def test_unresolvable_name_without_module_chunk_links_nothing(self) -> None:
+        chunks = [
+            _make_chunk("src/pkg/config.py", name="Settings", content="class Settings: ..."),
+            _make_chunk(
+                "src/pkg/app.py",
+                name="a",
+                content="def a(): settings.x",
+                imports=["from pkg.config import settings"],
+            ),
+        ]
+        assert _edges(chunks) == set()
+
+    def test_init_reexport_followed_at_half_confidence(self) -> None:
+        chunks = [
+            _make_chunk(
+                "src/pkg/rr/__init__.py",
+                name="__init__",
+                chunk_type=ChunkType.MODULE,
+                content="from pkg.rr.cohere import Cohere",
+                imports=["from pkg.rr.cohere import Cohere"],
+            ),
+            _make_chunk("src/pkg/rr/cohere.py", name="Cohere", chunk_type=ChunkType.CLASS),
+            _make_chunk(
+                "src/pkg/app.py",
+                name="a",
+                content="def a(): Cohere()",
+                imports=["from pkg.rr import Cohere"],
+            ),
+        ]
+        assert ("a", "Cohere", 0.5) in _edges(chunks)
+
+    def test_real_layout_links_function_to_function(self) -> None:
+        from contextcraft.parser.ast_parser import parse_file
+
+        chunks = [
+            c
+            for p in sorted((REPO_ROOT / "src" / "contextcraft").rglob("*.py"))
+            for c in parse_file(p, repo_root=REPO_ROOT)
+        ]
+        targets = {t for s, t, _ in _edges(chunks) if s == "ask_question"}
+        assert "hybrid_search" in targets
+        assert "_search_one_repo" not in targets

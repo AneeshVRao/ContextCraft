@@ -5,8 +5,10 @@ names come from each file's path relative to its source root (``src/`` or the
 repo root), so any package name works.
 
 Handles:
-- Direct imports: ``from pkg.config import settings`` → confidence=1.0
-- ``__init__.py`` re-exports: ``from pkg import settings`` → confidence=0.5
+- ``from pkg.util import foo`` → foo's chunk, from the chunks that use ``foo``
+- ``import pkg.util`` / ``from pkg import util`` → the defs used as ``util.x``,
+  else util's module-level chunk (or nothing if it has none)
+- ``__init__.py`` re-exports, followed one hop → confidence=0.5
 
 Skips:
 - Star imports (``from x import *``)
@@ -22,7 +24,7 @@ import re
 from uuid import UUID
 
 from contextcraft.graph.models import ChunkEdge
-from contextcraft.models import CodeChunk
+from contextcraft.models import ChunkType, CodeChunk
 
 logger = logging.getLogger(__name__)
 
@@ -50,93 +52,166 @@ def _module_names(path: str) -> set[str]:
     return names - {""}
 
 
-def _module_map(chunk_registry: dict[str, list[UUID]]) -> dict[str, str]:
+def _module_map(chunk_registry: dict[str, list[CodeChunk]]) -> dict[str, str]:
     """Map each importable dotted module name to its registry file path."""
     return {name: path for path in chunk_registry for name in _module_names(path)}
 
 
 def build_chunk_registry(
     chunks: list[CodeChunk],
-) -> dict[str, list[UUID]]:
-    """Build a mapping from repo-relative file paths to chunk IDs.
+) -> dict[str, list[CodeChunk]]:
+    """Build a mapping from repo-relative file paths to the chunks in that file.
 
-    A single file may contain multiple chunks (functions, classes).
-    The registry maps ``"src/pkg/db/connection.py"`` → ``[uuid1, uuid2, ...]``.
+    The registry maps ``"src/pkg/db/connection.py"`` → ``[chunk1, chunk2, ...]``.
     """
-    registry: dict[str, list[UUID]] = {}
+    registry: dict[str, list[CodeChunk]] = {}
     for chunk in chunks:
         # Normalise backslashes to forward slashes
         path = chunk.file_path.replace("\\", "/")
-        registry.setdefault(path, []).append(chunk.id)
+        registry.setdefault(path, []).append(chunk)
     return registry
 
 
-# Absolute ``from <module> import <names>`` (relative imports are skipped)
-_FROM_IMPORT_RE = re.compile(r"^from\s+(\w+(?:\.\w+)*)\s+import\s+(.+)$", re.MULTILINE)
+_FROM_RE = re.compile(r"from\s+(\w+(?:\.\w+)*)\s+import\s+(.+)")
+_IMPORT_RE = re.compile(r"import\s+(.+)")
+
+
+def _parse_import(stmt: str) -> list[tuple[str, str | None, str]]:
+    """Split one import statement into ``(module, name, local_token)`` bindings.
+
+    ``name`` is ``None`` for ``import x``. ``local_token`` is what the code
+    uses to refer to it (the alias, or the dotted module for ``import a.b``).
+    Relative and star imports yield nothing.
+    """
+    flat = " ".join(stmt.replace("(", " ").replace(")", " ").replace("\\", " ").split())
+    bindings: list[tuple[str, str | None, str]] = []
+    if m := _FROM_RE.fullmatch(flat):
+        for part in m.group(2).split(","):
+            bits = part.split()
+            if bits and bits[0] != "*":
+                bindings.append((m.group(1), bits[0], bits[-1]))
+    elif m := _IMPORT_RE.fullmatch(flat):
+        for part in m.group(1).split(","):
+            bits = part.split()
+            if bits:
+                bindings.append((bits[0], None, bits[-1]))
+    return bindings
+
+
+def _uses(token: str, code: str) -> bool:
+    return re.search(rf"(?<![\w.]){re.escape(token)}(?!\w)", code) is not None
+
+
+def _defs(chunks: list[CodeChunk], name: str) -> list[CodeChunk]:
+    """Top-level function/class chunks called *name*."""
+    return [
+        c
+        for c in chunks
+        if c.name == name and c.parent_name is None and c.chunk_type != ChunkType.MODULE
+    ]
+
+
+def _module_targets(chunks: list[CodeChunk], token: str, code: str) -> list[CodeChunk]:
+    """Defs referenced as ``token.<name>`` in *code*, else the file's module chunk."""
+    used = [
+        c
+        for c in chunks
+        if c.parent_name is None
+        and c.chunk_type != ChunkType.MODULE
+        and _uses(f"{token}.{c.name}", code)
+    ]
+    return used or [c for c in chunks if c.chunk_type == ChunkType.MODULE]
+
+
+def _resolve_binding(
+    module: str,
+    name: str | None,
+    token: str,
+    code: str,
+    registry: dict[str, list[CodeChunk]],
+    modules: dict[str, str],
+    follow_reexport: bool = True,
+) -> list[tuple[CodeChunk, float]]:
+    """Target chunks (with confidence) for one import binding used in *code*."""
+    path = modules.get(module)
+    if name is None:
+        return [(c, 1.0) for c in _module_targets(registry[path], token, code)] if path else []
+    if f"{module}.{name}" in modules:  # ``from pkg import submodule``
+        sub = registry[modules[f"{module}.{name}"]]
+        return [(c, 1.0) for c in _module_targets(sub, token, code)]
+    if path is None:
+        return []
+    file_chunks = registry[path]
+    if defs := _defs(file_chunks, name):
+        return [(c, 1.0) for c in defs]
+    if follow_reexport and path.endswith("__init__.py"):
+        reexports = {imp for c in file_chunks for imp in c.imports}
+        for stmt in reexports:
+            for mod2, name2, token2 in _parse_import(stmt):
+                if token2 == name and name2 is not None:
+                    found = _resolve_binding(mod2, name2, name, code, registry, modules, False)
+                    return [(c, 0.5) for c, _ in found]
+    return [(c, 1.0) for c in file_chunks if c.chunk_type == ChunkType.MODULE]
 
 
 def resolve_imports(
     chunk: CodeChunk,
-    chunk_registry: dict[str, list[UUID]],
+    chunk_registry: dict[str, list[CodeChunk]],
     modules: dict[str, str] | None = None,
 ) -> list[ChunkEdge]:
     """Resolve static, absolute imports within the indexed repository.
+
+    An edge goes from *chunk* only for imported names its code actually uses
+    (the import statements themselves don't count), and only to the chunk
+    that defines that name: the function/class for ``from x import foo``;
+    for a module (``import x`` / ``from pkg import x``) the defs used as
+    ``x.<name>``, else the file's module-level chunk, else nothing.
 
     Parameters
     ----------
     chunk:
         The source chunk whose imports we are resolving.
     chunk_registry:
-        Mapping from repo-relative file paths to lists of chunk UUIDs.
+        Mapping from repo-relative file paths to the chunks in that file.
     modules:
         Precomputed ``_module_map(chunk_registry)``; built if omitted.
 
     Returns
     -------
     list[ChunkEdge]
-        Edges from this chunk to every resolvable target chunk. Imports that
-        land on a package ``__init__.py`` (re-exports) get confidence 0.5.
+        Edges from this chunk to every resolvable target chunk. Names reached
+        through a package ``__init__.py`` re-export get confidence 0.5.
     """
     if modules is None:
         modules = _module_map(chunk_registry)
+    code = chunk.content
+    for stmt in chunk.imports:
+        code = code.replace(stmt, "")
+
     edges: list[ChunkEdge] = []
-    seen: set[tuple[UUID, str]] = set()  # (target_id, edge_type) dedup
-
-    for imp in chunk.imports:
-        # Skip star imports
-        if "import *" in imp:
-            logger.debug("Skipping star import: %s", imp)
-            continue
-
-        match = _FROM_IMPORT_RE.match(imp)
-        if not match:
-            continue
-
-        target_path = modules.get(match.group(1))
-        if target_path is None:
-            logger.debug("Unresolved import in %s: %s", chunk.file_path, imp)
-            continue
-
-        confidence = 0.5 if target_path.endswith("__init__.py") else 1.0
-        for target_id in chunk_registry[target_path]:
-            key = (target_id, "imports")
-            if key not in seen:
-                seen.add(key)
-                edges.append(
-                    ChunkEdge(
-                        source_chunk_id=chunk.id,
-                        target_chunk_id=target_id,
-                        edge_type="imports",
-                        confidence=confidence,
+    seen: set[UUID] = {chunk.id}  # dedup; no self-edges
+    for stmt in chunk.imports:
+        for module, name, token in _parse_import(stmt):
+            if not _uses(token, code):
+                continue
+            targets = _resolve_binding(module, name, token, code, chunk_registry, modules)
+            for target, confidence in targets:
+                if target.id not in seen:
+                    seen.add(target.id)
+                    edges.append(
+                        ChunkEdge(
+                            source_chunk_id=chunk.id,
+                            target_chunk_id=target.id,
+                            edge_type="imports",
+                            confidence=confidence,
+                        )
                     )
-                )
-
     return edges
 
 
 def resolve_inheritance(
     chunk: CodeChunk,
-    chunk_registry: dict[str, list[UUID]],
+    chunk_registry: dict[str, list[CodeChunk]],
     all_chunks: list[CodeChunk],
 ) -> list[ChunkEdge]:
     """Detect class inheritance edges.
@@ -202,7 +277,7 @@ def resolve_inheritance(
 
 def resolve_all(
     chunks: list[CodeChunk],
-    chunk_registry: dict[str, list[UUID]],
+    chunk_registry: dict[str, list[CodeChunk]],
 ) -> list[ChunkEdge]:
     """Resolve all import and inheritance edges for a list of chunks.
 
