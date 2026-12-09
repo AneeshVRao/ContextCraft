@@ -10,6 +10,7 @@ Provides REST endpoints:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from collections.abc import AsyncIterator
@@ -34,7 +35,7 @@ from contextcraft.embeddings.openai import OpenAIEmbedder
 from contextcraft.llm.base import BaseLLM
 from contextcraft.models import SearchResult
 from contextcraft.reranker.cohere import CohereReranker, RerankerUnavailableError
-from contextcraft.search.context_builder import build_context, format_sources
+from contextcraft.search.context_builder import build_context
 from contextcraft.search.hybrid import hybrid_search
 from contextcraft.security import sanitize_query, validate_repo_path
 from contextcraft.startup import verify_startup
@@ -159,6 +160,11 @@ async def index_repo(request: IndexRequest) -> dict[str, str]:
     return {"status": "indexing_started", "repo_path": str(repo_path)}
 
 
+def _sse(event_type: str, **payload: Any) -> dict[str, str]:
+    """One SSE event whose data is the JSON the web UI parses (``AskResponseEvent``)."""
+    return {"event": event_type, "data": json.dumps({"type": event_type, **payload}, default=str)}
+
+
 @app.post("/ask")
 @limiter.limit("10/minute")
 async def ask_question(request: Request, body: AskRequest) -> EventSourceResponse:
@@ -251,7 +257,20 @@ async def ask_question(request: Request, body: AskRequest) -> EventSourceRespons
         expand_deps=body.expand_deps,
         dep_chunks=dep_results,
     )
-    sources = format_sources(results)
+    sources = [
+        {
+            "id": str(sr.chunk.id),
+            "file_path": sr.chunk.file_path,
+            "start_line": sr.chunk.start_line,
+            "end_line": sr.chunk.end_line,
+            "content": sr.chunk.content,
+            "chunk_type": sr.chunk.chunk_type.value,
+            "name": sr.chunk.name,
+            "git_blame": sr.chunk.git_blame,
+            "similarity_score": sr.score,
+        }
+        for sr in results
+    ]
 
     system_prompt = """You are ContextCraft, an expert code analysis assistant.
 You answer questions about codebases using the provided code context.
@@ -281,11 +300,11 @@ Be concise but thorough. Use markdown formatting."""
             llm = OpenAILLM()
 
         if rerank_warning:
-            yield {"event": "warning", "data": rerank_warning}
+            yield _sse("warning", content=rerank_warning)
 
         try:
             async for token in llm.stream(system_prompt, user_message):
-                yield {"event": "token", "data": token}
+                yield _sse("token", content=token)
         except asyncio.CancelledError:
             logger.info("SSE client disconnected — stopping LLM stream")
             close = getattr(llm, "close", None)
@@ -293,8 +312,8 @@ Be concise but thorough. Use markdown formatting."""
                 await close()
             raise
 
-        yield {"event": "sources", "data": sources}
-        yield {"event": "done", "data": ""}
+        yield _sse("sources", sources=sources)
+        yield _sse("done")
 
     return EventSourceResponse(event_generator())
 

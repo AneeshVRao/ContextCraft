@@ -80,14 +80,16 @@ export default function Home() {
       
       let done = false;
       let currentAnswer = "";
+      let buffer = "";
 
       while (!done) {
         const { value, done: readerDone } = await reader.read();
         done = readerDone;
         
         if (value) {
-          const chunk = decoder.decode(value, { stream: true });
-          const lines = chunk.split("\n");
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
           
           for (const line of lines) {
             if (line.startsWith("data: ")) {
