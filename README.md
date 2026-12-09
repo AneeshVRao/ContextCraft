@@ -145,8 +145,12 @@ and symlink escapes outside the repo root.
 contextcraft index ./my-project
 contextcraft index ./my-project --incremental     # only changed files
 contextcraft index ./my-project --skip-git        # skip blame/history
-contextcraft index ./my-project --skip-embeddings # parse and store only
+contextcraft index ./my-project --skip-embeddings # parse and store; keeps stored vectors
+contextcraft index ./my-project --re-embed        # embed everything again (after a model change)
 ```
+
+Re-indexing embeds only chunks whose content is not already embedded for the repo,
+so a re-index with no code changes makes no embedding requests.
 
 ### `contextcraft ask "question"`
 
