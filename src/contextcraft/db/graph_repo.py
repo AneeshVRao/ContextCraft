@@ -124,10 +124,13 @@ async def get_dependencies(
     return list(rows)
 
 
-async def delete_edges_by_repo(repo_id: UUID) -> int:
-    """Delete all edges whose source chunk belongs to the given repo."""
-    pool = await get_pool()
-    result = await pool.execute(
+async def delete_edges_by_repo(repo_id: UUID, conn: asyncpg.Connection | None = None) -> int:
+    """Delete all edges whose source chunk belongs to the given repo.
+
+    Pass *conn* to run inside the caller's transaction.
+    """
+    db = conn or await get_pool()
+    result = await db.execute(
         """
         DELETE FROM chunk_edges
         WHERE source_chunk_id IN (
