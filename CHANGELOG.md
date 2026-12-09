@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- `POST /ask` no longer fails with HTTP 500 on every call: slowapi needs the `Request` parameter to be named `request`.
 - Anthropic provider no longer passes `temperature`, which `anthropic` 2.x removed from `messages.create`/`stream` (fixes the CI mypy failure).
 - Datetime defaults use timezone-aware `datetime.now(UTC)` (no deprecated `utcnow()`).
 - OpenAI SSE streams close cleanly on client disconnect (`CancelledError`).
