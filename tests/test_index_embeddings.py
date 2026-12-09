@@ -86,3 +86,38 @@ async def test_no_key_keeps_stored_vectors(repo: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(settings, "gemini_api_key", "")
     await _index(repo, monkeypatch)
     assert await _has_embedding(repo) == {"helper": True, "run": False}
+
+
+async def test_no_change_reindex_makes_zero_embed_calls(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = await _index(repo, monkeypatch)
+    assert sorted(first.texts) == sorted([UTIL.strip(), APP.split("\n\n\n")[1].strip()])
+    second = await _index(repo, monkeypatch)
+    assert second.texts == []
+    assert await _has_embedding(repo) == {"helper": True, "run": True}
+
+
+async def test_reindex_embeds_only_changed_chunks(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _index(repo, monkeypatch)
+    (repo / "app.py").write_text(APP_CHANGED, encoding="utf-8", newline="\n")
+    second = await _index(repo, monkeypatch)
+    assert second.texts == ["def run():\n    return helper() + 1"]
+    assert await _has_embedding(repo) == {"helper": True, "run": True}
+
+
+async def test_duplicate_content_embedded_once(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (repo / "copy.py").write_text(UTIL, encoding="utf-8", newline="\n")
+    first = await _index(repo, monkeypatch)
+    assert first.texts.count(UTIL.strip()) == 1
+    pool = await connection.get_pool()
+    assert (
+        await pool.fetchval(
+            "SELECT COUNT(*) FROM code_chunks c JOIN repositories r ON r.id = c.repo_id"
+            " WHERE r.local_path = $1 AND c.name = 'helper' AND c.embedding IS NOT NULL",
+            str(repo),
+        )
+        == 2
+    )
