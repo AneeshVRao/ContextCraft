@@ -30,7 +30,6 @@ class AnthropicLLM(BaseLLM):
             max_tokens=4096,
             system=system_prompt,
             messages=[{"role": "user", "content": user_message}],
-            temperature=0.1,
         )
         content_block = response.content[0]
         if hasattr(content_block, "text"):
@@ -43,7 +42,6 @@ class AnthropicLLM(BaseLLM):
             max_tokens=4096,
             system=system_prompt,
             messages=[{"role": "user", "content": user_message}],
-            temperature=0.1,
         ) as stream:
             async for text in stream.text_stream:
                 yield text
