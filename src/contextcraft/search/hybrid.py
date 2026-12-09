@@ -56,6 +56,7 @@ async def _search_one_repo(
             WHERE repo_id = $2
               AND to_tsvector('english', content)
                   @@ plainto_tsquery('english', $3)
+            ORDER BY rank
             LIMIT 60
         ),
         rrf AS (
