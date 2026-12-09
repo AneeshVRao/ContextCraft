@@ -35,7 +35,7 @@ from rich.table import Table
 
 from contextcraft.config import settings
 from contextcraft.db import chunks_repo
-from contextcraft.db.connection import close_pool, run_migrations
+from contextcraft.db.connection import close_pool, get_pool, run_migrations
 from contextcraft.embeddings.base import BaseEmbedder
 from contextcraft.git.async_git import run_git
 from contextcraft.git.blame import get_chunk_blame, get_file_blame
@@ -244,14 +244,8 @@ async def _index_async(
         if lang:
             languages_seen.add(lang)
 
-    # Upsert repository
-    repo_record = await chunks_repo.upsert_repository(
-        name=repo_path.name,
-        local_path=str(repo_path),
-        languages=list(languages_seen),
-        last_commit_hash=head_commit,
-    )
-    repo_id = repo_record.id
+    # Nothing is written until parsing and embedding have succeeded; the DB is
+    # then updated in one transaction, so a failure leaves the old index intact.
 
     # --- Parse files ---
     all_chunks: list[CodeChunk] = []
@@ -268,13 +262,7 @@ async def _index_async(
 
         for file_path in files_to_process:
             rel_path = str(file_path.relative_to(repo_path)).replace("\\", "/")
-
-            # Delete old chunks for this file (Pitfall 7)
-            await chunks_repo.delete_chunks_by_file(repo_id, rel_path)
-
             chunks = await parse_file_async(file_path, repo_root=repo_path)
-            for chunk in chunks:
-                chunk.repo_id = repo_id
 
             # Attach git context
             if not skip_git and (repo_path / ".git").is_dir():
@@ -328,9 +316,39 @@ async def _index_async(
             "  Set CONTEXTCRAFT_GEMINI_API_KEY or CONTEXTCRAFT_OPENAI_API_KEY to enable vector search."
         )
 
-    # --- Store ---
-    await chunks_repo.insert_chunks(all_chunks)
-    count = await chunks_repo.update_chunk_count(repo_id)
+    # --- Resolve dependency graph (in memory) ---
+    from contextcraft.db.graph_repo import insert_edges, run_graph_migration
+    from contextcraft.graph.resolver import build_chunk_registry, resolve_all
+
+    try:
+        edges = resolve_all(all_chunks, build_chunk_registry(all_chunks))
+    except Exception as e:
+        edges = []
+        console.print(f"  [yellow]⚠ Dependency graph skipped: {e}[/yellow]")
+
+    # --- Store: replace the old index in one transaction ---
+    await run_graph_migration()
+    incremental_paths = (
+        [str(f.relative_to(repo_path)).replace("\\", "/") for f in files_to_process]
+        if files_to_process is not all_files
+        else None
+    )
+    async with (await get_pool()).acquire() as conn, conn.transaction():
+        repo_record = await chunks_repo.upsert_repository(
+            name=repo_path.name,
+            local_path=str(repo_path),
+            languages=list(languages_seen),
+            last_commit_hash=head_commit,
+            conn=conn,
+        )
+        repo_id = repo_record.id
+        for chunk in all_chunks:
+            chunk.repo_id = repo_id
+        # Deleting chunks cascades to their edges.
+        await chunks_repo.delete_chunks_by_repo(repo_id, incremental_paths, conn=conn)
+        await chunks_repo.insert_chunks(all_chunks, conn=conn)
+        await insert_edges(edges, conn=conn)
+        count = await chunks_repo.update_chunk_count(repo_id, conn=conn)
 
     # --- Create HNSW index (Pitfall 3: after bulk insert) ---
     if not skip_embeddings and (settings.gemini_api_key or settings.openai_api_key):
@@ -340,25 +358,14 @@ async def _index_async(
         except Exception as e:
             console.print(f"  [yellow]⚠ HNSW index creation skipped: {e}[/yellow]")
 
-    # --- Resolve dependency graph ---
-    try:
-        from contextcraft.db.graph_repo import insert_edges, run_graph_migration
-        from contextcraft.graph.resolver import build_chunk_registry, resolve_all
-
-        await run_graph_migration()
-        registry = build_chunk_registry(all_chunks)
-        edges = resolve_all(all_chunks, registry)
-        if edges:
-            await insert_edges(edges)
-            console.print(
-                f"  [green]✓[/green] Resolved {len(edges)} dependency edges "
-                f"({sum(1 for e in edges if e.edge_type == 'imports')} imports, "
-                f"{sum(1 for e in edges if e.edge_type == 'inherits')} inherits)"
-            )
-        else:
-            console.print("  [dim]No internal dependency edges found[/dim]")
-    except Exception as e:
-        console.print(f"  [yellow]⚠ Dependency graph skipped: {e}[/yellow]")
+    if edges:
+        console.print(
+            f"  [green]✓[/green] Resolved {len(edges)} dependency edges "
+            f"({sum(1 for e in edges if e.edge_type == 'imports')} imports, "
+            f"{sum(1 for e in edges if e.edge_type == 'inherits')} inherits)"
+        )
+    else:
+        console.print("  [dim]No internal dependency edges found[/dim]")
 
     console.print(
         f"\n  [bold green]Done![/bold green] Indexed {count} chunks from "

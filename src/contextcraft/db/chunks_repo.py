@@ -33,12 +33,16 @@ async def upsert_repository(
     local_path: str,
     languages: list[Language] | None = None,
     last_commit_hash: str | None = None,
+    conn: asyncpg.Connection | None = None,
 ) -> Repository:
-    """Insert or update a repository record.  Returns the ``Repository``."""
-    pool = await get_pool()
+    """Insert or update a repository record.  Returns the ``Repository``.
+
+    Pass *conn* to run inside the caller's transaction.
+    """
+    db = conn or await get_pool()
     lang_list = [lang.value for lang in (languages or [])]
 
-    row = await pool.fetchrow(
+    row = await db.fetchrow(
         """
         INSERT INTO repositories (name, local_path, language, last_commit_hash, last_indexed_at)
         VALUES ($1, $2, $3, $4, NOW())
@@ -78,11 +82,11 @@ async def list_repositories() -> list[Repository]:
     return [_row_to_repository(r) for r in rows]
 
 
-async def update_chunk_count(repo_id: UUID) -> int:
+async def update_chunk_count(repo_id: UUID, conn: asyncpg.Connection | None = None) -> int:
     """Recount chunks and update the repository record.  Returns the new count."""
-    pool = await get_pool()
-    count = await pool.fetchval("SELECT COUNT(*) FROM code_chunks WHERE repo_id = $1", repo_id)
-    await pool.execute("UPDATE repositories SET chunk_count = $1 WHERE id = $2", count, repo_id)
+    db = conn or await get_pool()
+    count = await db.fetchval("SELECT COUNT(*) FROM code_chunks WHERE repo_id = $1", repo_id)
+    await db.execute("UPDATE repositories SET chunk_count = $1 WHERE id = $2", count, repo_id)
     return int(count)
 
 
@@ -97,12 +101,13 @@ async def delete_repository(repo_id: UUID) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def insert_chunks(chunks: list[CodeChunk]) -> int:
-    """Bulk-insert a list of ``CodeChunk`` objects.  Returns inserted count."""
+async def insert_chunks(chunks: list[CodeChunk], conn: asyncpg.Connection | None = None) -> int:
+    """Bulk-insert a list of ``CodeChunk`` objects.  Returns inserted count.
+
+    Pass *conn* to run inside the caller's transaction.
+    """
     if not chunks:
         return 0
-
-    pool = await get_pool()
 
     records = [
         (
@@ -126,9 +131,9 @@ async def insert_chunks(chunks: list[CodeChunk]) -> int:
         for chunk in chunks
     ]
 
-    async with pool.acquire() as conn:
-        await conn.executemany(
-            """
+    db = conn or await get_pool()
+    await db.executemany(
+        """
             INSERT INTO code_chunks
                 (id, repo_id, file_path, chunk_type, name, parent_name,
                  content, start_line, end_line, embedding, content_hash,
@@ -136,8 +141,8 @@ async def insert_chunks(chunks: list[CodeChunk]) -> int:
             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
             ON CONFLICT (id) DO NOTHING
             """,
-            records,
-        )
+        records,
+    )
 
     logger.info("Inserted %d chunks", len(records))
     return len(records)
@@ -191,10 +196,24 @@ async def delete_chunks_by_file(repo_id: UUID, file_path: str) -> int:
     return count
 
 
-async def delete_chunks_by_repo(repo_id: UUID) -> int:
-    """Delete all chunks for a repository.  Returns deleted count."""
-    pool = await get_pool()
-    result = await pool.execute("DELETE FROM code_chunks WHERE repo_id = $1", repo_id)
+async def delete_chunks_by_repo(
+    repo_id: UUID,
+    file_paths: list[str] | None = None,
+    conn: asyncpg.Connection | None = None,
+) -> int:
+    """Delete a repository's chunks (only *file_paths* if given; edges cascade).
+
+    Returns deleted count. Pass *conn* to run inside the caller's transaction.
+    """
+    db = conn or await get_pool()
+    if file_paths is None:
+        result = await db.execute("DELETE FROM code_chunks WHERE repo_id = $1", repo_id)
+    else:
+        result = await db.execute(
+            "DELETE FROM code_chunks WHERE repo_id = $1 AND file_path = ANY($2::text[])",
+            repo_id,
+            file_paths,
+        )
     count = int(result.split()[-1])
     logger.info("Deleted %d chunks for repo %s", count, repo_id)
     return count
