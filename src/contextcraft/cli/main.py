@@ -530,7 +530,7 @@ async def _ask_async(
 
     embedder = _get_embedder()
     with console.status("Embedding query…"):
-        query_embedding = await embedder.embed_single(question)
+        query_embedding = await embedder.embed_query(question)
 
     # Search
     use_reranker = settings.rerank_enabled and not no_rerank and bool(settings.cohere_api_key)

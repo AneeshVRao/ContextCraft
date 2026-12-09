@@ -1,0 +1,70 @@
+"""`contextcraft ask` with fakes: no database, no provider APIs."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+
+from contextcraft.cli import main as cli
+from contextcraft.models import ChunkType, CodeChunk, Language, Repository, SearchResult
+
+
+class _Embedder:
+    """Has only ``embed_query``: a question must be embedded in the query form."""
+
+    def __init__(self) -> None:
+        self.queries: list[str] = []
+
+    async def embed_query(self, text: str) -> list[float]:
+        self.queries.append(text)
+        return [0.0] * 1536
+
+
+class _LLM:
+    async def stream(self, system_prompt: str, user_message: str) -> AsyncIterator[str]:
+        yield "ok"
+
+
+@pytest.fixture
+def embedder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Embedder:
+    repo = Repository(id=uuid4(), name="demo", local_path=str(tmp_path))
+    chunk = CodeChunk(
+        repo_id=repo.id,
+        file_path="a.py",
+        chunk_type=ChunkType.FUNCTION,
+        name="f",
+        content="def f(): ...",
+        start_line=1,
+        end_line=1,
+        language=Language.PYTHON,
+    )
+
+    async def noop(*_: Any, **__: Any) -> None:
+        return None
+
+    async def list_repositories() -> list[Repository]:
+        return [repo]
+
+    async def hybrid_search(**_: Any) -> list[SearchResult]:
+        return [SearchResult(chunk=chunk, score=0.5, rank=1)]
+
+    emb = _Embedder()
+    monkeypatch.setattr(cli, "run_migrations", noop)
+    monkeypatch.setattr(cli, "close_pool", noop)
+    monkeypatch.setattr(cli.chunks_repo, "list_repositories", list_repositories)
+    monkeypatch.setattr(cli, "hybrid_search", hybrid_search)
+    monkeypatch.setattr(cli, "_get_embedder", lambda: emb)
+    monkeypatch.setattr(cli, "_get_llm", lambda *_, **__: _LLM())
+    monkeypatch.setattr(cli.settings, "embedding_provider", "gemini")
+    monkeypatch.setattr(cli.settings, "gemini_api_key", "test")
+    monkeypatch.setattr(cli.settings, "rerank_enabled", False)
+    return emb
+
+
+async def test_ask_embeds_the_question_as_a_query(embedder: _Embedder) -> None:
+    await cli._ask_async("where is f?", None, False, None, True, False)
+    assert embedder.queries == ["where is f?"]

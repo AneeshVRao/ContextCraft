@@ -37,3 +37,7 @@ class BaseEmbedder(ABC):
     async def embed_single(self, text: str) -> list[float]:
         """Embed a single text string.  Convenience wrapper."""
         ...
+
+    async def embed_query(self, text: str) -> list[float]:
+        """Embed a search question. Providers with a separate query form override this."""
+        return await self.embed_single(text)
