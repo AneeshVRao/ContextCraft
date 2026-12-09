@@ -89,7 +89,7 @@ class Settings(BaseSettings):
     # --- API -------------------------------------------------------------
     api_host: str = "0.0.0.0"
     api_port: int = 8000
-    allowed_origins: list[str] = Field(
+    allowed_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
     # POST /index: bearer token required when set; otherwise only paths inside
