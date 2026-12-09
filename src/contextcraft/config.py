@@ -10,10 +10,10 @@ that alias is accepted for ``database_url``.
 
 from __future__ import annotations
 
-from typing import Self
+from typing import Annotated, Self
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from contextcraft.security import validate_ollama_base_url
 
@@ -92,12 +92,16 @@ class Settings(BaseSettings):
     allowed_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
     )
+    # POST /index: bearer token required when set; otherwise only paths inside
+    # allowed_index_roots (comma-separated) may be indexed. Neither set → disabled.
+    api_token: str = ""
+    allowed_index_roots: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     # --- Logging ---------------------------------------------------------
     log_level: str = "INFO"
     log_json: bool = False
 
-    @field_validator("allowed_origins", mode="before")
+    @field_validator("allowed_origins", "allowed_index_roots", mode="before")
     @classmethod
     def parse_allowed_origins(cls, value: str | list[str]) -> list[str]:
         if isinstance(value, str):

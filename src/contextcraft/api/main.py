@@ -13,12 +13,13 @@ import asyncio
 import json
 import logging
 import os
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -137,12 +138,30 @@ async def list_repos() -> list[RepoResponse]:
 
 
 @app.post("/index")
-async def index_repo(request: IndexRequest) -> dict[str, str]:
-    """Trigger indexing of a repository (runs in background)."""
+async def index_repo(
+    request: IndexRequest, authorization: str | None = Header(default=None)
+) -> dict[str, str]:
+    """Trigger indexing of a repository (runs in background).
+
+    Needs ``Authorization: Bearer <CONTEXTCRAFT_API_TOKEN>`` when the token is set;
+    otherwise the path must be inside one of ``CONTEXTCRAFT_ALLOWED_INDEX_ROOTS``.
+    """
+    if settings.api_token and not secrets.compare_digest(
+        authorization or "", f"Bearer {settings.api_token}"
+    ):
+        raise HTTPException(status_code=401, detail="Invalid or missing bearer token")
     try:
         repo_path = validate_repo_path(Path(request.repo_path))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not settings.api_token and not any(
+        repo_path.is_relative_to(Path(root).resolve()) for root in settings.allowed_index_roots
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Indexing is disabled: set CONTEXTCRAFT_API_TOKEN, or put the path "
+            "inside CONTEXTCRAFT_ALLOWED_INDEX_ROOTS",
+        )
 
     from contextcraft.cli.main import _index_async
 
