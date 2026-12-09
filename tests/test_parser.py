@@ -283,3 +283,47 @@ class TestLazyImports:
         assert by_name["plain"].imports == ["import os"]
         assert by_name["m"].imports == ["import os", "import pkg.other"]
         assert by_name["C"].imports == ["import os"]
+
+
+class TestModuleLevelCode:
+    """Top-level assignments go into the file's module chunk."""
+
+    def test_assignments_form_module_chunk(self, tmp_path):
+        src = tmp_path / "config.py"
+        src.write_text(
+            "import logging\n"
+            "\n"
+            "logger = logging.getLogger(__name__)\n"
+            "\n"
+            "\n"
+            "class Settings:\n"
+            "    x: int = 1\n"
+            "\n"
+            "\n"
+            "def helper():\n"
+            "    y = 2\n"
+            "    return y\n"
+            "\n"
+            "\n"
+            "settings = Settings()\n"
+            "TIMEOUT: float = 3.0\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        chunks = parse_file(src)
+        (module,) = [c for c in chunks if c.chunk_type == ChunkType.MODULE]
+        assert module.name == "config"
+        assert module.content == (
+            "logger = logging.getLogger(__name__)\nsettings = Settings()\nTIMEOUT: float = 3.0"
+        )
+        assert (module.start_line, module.end_line) == (3, 16)
+        assert module.imports == ["import logging"]
+        assert {c.name for c in chunks if c.chunk_type != ChunkType.MODULE} == {
+            "Settings",
+            "helper",
+        }
+
+    def test_no_assignments_no_module_chunk(self, tmp_path):
+        src = tmp_path / "f.py"
+        src.write_text("def f():\n    return 1\n", encoding="utf-8")
+        assert [c.chunk_type for c in parse_file(src)] == [ChunkType.FUNCTION]
