@@ -280,6 +280,13 @@ async def _index_async(
     )
 
     # --- Embed ---
+    # Chunks whose content is already embedded for this repo keep that vector, so
+    # skipping embeddings (or a missing key) never wipes stored vectors.
+    if repo:
+        by_hash = await chunks_repo.get_embeddings_by_hash(repo.id)
+        for chunk in all_chunks:
+            chunk.embedding = by_hash.get(chunk.content_hash)
+
     if not skip_embeddings and (
         (settings.embedding_provider == "gemini" and settings.gemini_api_key)
         or (settings.embedding_provider == "openai" and settings.openai_api_key)
@@ -319,6 +326,12 @@ async def _index_async(
         console.print(
             "  [yellow]⚠ No embedding API key set — skipping embeddings.[/yellow]\n"
             "  Set CONTEXTCRAFT_GEMINI_API_KEY or CONTEXTCRAFT_OPENAI_API_KEY to enable vector search."
+        )
+    missing = sum(1 for c in all_chunks if c.embedding is None)
+    if missing:
+        console.print(
+            f"  [yellow]⚠ {missing} chunks have no embedding; the next index with a key "
+            "embeds them.[/yellow]"
         )
 
     # --- Resolve dependency graph (in memory) ---
