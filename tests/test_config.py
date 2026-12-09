@@ -68,3 +68,11 @@ def test_default_gemini_chat_model(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_default_rerank_model(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _bare_settings(monkeypatch).rerank_model == "rerank-v5.0-pro"
+
+
+@pytest.mark.parametrize("model", ["text-embedding-004", "embedding-001", "gemini-embedding-001"])
+def test_openai_refuses_old_gemini_embedding_names(
+    monkeypatch: pytest.MonkeyPatch, model: str
+) -> None:
+    with pytest.raises(ValueError, match="Gemini embedding model"):
+        _bare_settings(monkeypatch, EMBEDDING_PROVIDER="openai", EMBEDDING_MODEL=model)
