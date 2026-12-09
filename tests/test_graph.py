@@ -403,3 +403,23 @@ class TestLazyImportEdges(unittest.TestCase):
         # cli.main._ask_async imports expand_with_deps inside its body.
         targets = {t for s, t, _ in _edges(chunks) if s == "_ask_async"}
         assert "expand_with_deps" in targets
+
+
+@pytest.mark.unit
+class TestModuleLevelEdges(unittest.TestCase):
+    def test_import_of_module_level_name_resolves(self) -> None:
+        from contextcraft.parser.ast_parser import parse_file
+
+        chunks = [
+            c
+            for p in sorted((REPO_ROOT / "src" / "contextcraft").rglob("*.py"))
+            for c in parse_file(p, repo_root=REPO_ROOT)
+        ]
+        by_id = {c.id: c for c in chunks}
+        pairs = {
+            (by_id[e.source_chunk_id].name, by_id[e.target_chunk_id].file_path)
+            for e in resolve_all(chunks, build_chunk_registry(chunks))
+            if by_id[e.target_chunk_id].chunk_type == ChunkType.MODULE
+        }
+        # api.main.ask_question uses `settings` from `from contextcraft.config import settings`.
+        assert ("ask_question", "src/contextcraft/config.py") in pairs
