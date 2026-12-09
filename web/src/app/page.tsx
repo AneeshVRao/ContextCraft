@@ -101,8 +101,8 @@ export default function Home() {
                   setAnswer(currentAnswer);
                 } else if (data.type === "sources" && data.sources) {
                   setSources(data.sources);
-                } else if (data.type === "error" && data.error) {
-                  setError(data.error);
+                } else if (data.type === "error") {
+                  setError(data.content || "The model failed while answering.");
                 }
               } catch (e) {
                 console.error("Error parsing SSE JSON", e);
@@ -208,7 +208,7 @@ export default function Home() {
               </div>
               <div className={styles.content}>
                 {error ? (
-                  <div className="text-error" style={{ color: "var(--error)" }}>
+                  <div className="text-error" role="alert" style={{ color: "var(--error)" }}>
                     Error: {error}
                   </div>
                 ) : (
