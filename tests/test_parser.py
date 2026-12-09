@@ -236,3 +236,21 @@ class TestParseGo:
     def test_correct_language(self):
         for chunk in self.chunks:
             assert chunk.language == Language.GO
+
+
+class TestParseTSX:
+    """`.tsx` must use the tsx grammar: the typescript grammar chokes on JSX."""
+
+    def test_tsx_parses_without_errors(self):
+        from contextcraft.parser.ast_parser import _get_parser
+
+        source = (FIXTURES / "sample_tsx.tsx").read_bytes()
+        tree = _get_parser(Language.TYPESCRIPT, FIXTURES / "sample_tsx.tsx").parse(source)
+        assert not tree.root_node.has_error
+
+    def test_tsx_chunks(self):
+        chunks = parse_file(FIXTURES / "sample_tsx.tsx")
+        names = {c.name for c in chunks if c.chunk_type == ChunkType.FUNCTION}
+        assert {"Counter", "footer", "render", "title"} <= names
+        assert any(c.chunk_type == ChunkType.CLASS and c.name == "Panel" for c in chunks)
+        assert all(c.language == Language.TYPESCRIPT for c in chunks)

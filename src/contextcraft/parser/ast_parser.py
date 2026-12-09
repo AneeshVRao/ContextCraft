@@ -61,9 +61,11 @@ def detect_language(file_path: Path) -> Language | None:
     return EXTENSION_LANGUAGE_MAP.get(ext)
 
 
-def _get_parser(language: Language) -> Parser:
-    """Return a tree-sitter ``Parser`` configured for *language*."""
+def _get_parser(language: Language, file_path: Path | None = None) -> Parser:
+    """Return a tree-sitter ``Parser`` for *language* (``.tsx`` files get the tsx grammar)."""
     grammar_name = LANGUAGE_GRAMMAR_MAP[language]
+    if file_path is not None and file_path.suffix.lower() == ".tsx":
+        grammar_name = "tsx"
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", FutureWarning)
         parser = tree_sitter_languages.get_parser(grammar_name)
@@ -187,7 +189,7 @@ def parse_file(
     # Normalise to forward slashes for cross-platform consistency
     rel_path = rel_path.replace("\\", "/")
 
-    parser = _get_parser(language)
+    parser = _get_parser(language, file_path)
     tree = parser.parse(source_bytes)
     root = tree.root_node
 
