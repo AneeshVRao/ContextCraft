@@ -31,7 +31,13 @@ def stale_embedding_warning(repos: Iterable[Repository]) -> str | None:
     return (
         f"{', '.join(r.name for r in stale)}: indexed with a different embedding model or "
         "format, so vector search is unreliable. Re-embed with: "
-        + "; ".join(f"contextcraft index {r.local_path}" for r in stale)
+        # Quote paths with spaces so the command pastes into PowerShell or bash.
+        + "; ".join(
+            f'contextcraft index "{r.local_path}"'
+            if any(c.isspace() for c in r.local_path)
+            else f"contextcraft index {r.local_path}"
+            for r in stale
+        )
     )
 
 
