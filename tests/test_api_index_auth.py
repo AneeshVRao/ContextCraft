@@ -117,3 +117,12 @@ def test_cli_index_reports_quota_exhaustion(
     result = CliRunner().invoke(cli.app, ["index", str(tmp_path)])
     assert result.exit_code == 1
     assert "quota exhausted" in result.output
+
+
+async def test_nul_byte_path_is_rejected_not_500(
+    indexed: list[Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api.settings, "allowed_index_roots", [str(tmp_path)])
+    resp = await _post(Path(str(tmp_path) + "/a\x00b"))
+    assert resp.status_code == 403
+    assert indexed == []

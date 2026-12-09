@@ -156,10 +156,17 @@ async def index_repo(
         authorization or "", f"Bearer {settings.api_token}"
     ):
         raise HTTPException(status_code=401, detail="Invalid or missing bearer token")
-    # Check the roots before touching the path, so callers can't learn what exists outside them.
-    requested = Path(request.repo_path).expanduser().resolve()
-    if not settings.api_token and not any(
-        requested.is_relative_to(Path(root).resolve()) for root in settings.allowed_index_roots
+    # Check the roots before validating the path, so callers can't learn what exists outside
+    # them. A path that can't even be resolved (e.g. a NUL byte) gets the same 403.
+    try:
+        requested: Path | None = Path(request.repo_path).expanduser().resolve()
+    except (ValueError, OSError):
+        requested = None
+    if requested is None or (
+        not settings.api_token
+        and not any(
+            requested.is_relative_to(Path(root).resolve()) for root in settings.allowed_index_roots
+        )
     ):
         raise HTTPException(
             status_code=403,
