@@ -61,3 +61,14 @@ async def test_generate_kwargs_match_sdk_signature() -> None:
 async def test_stream_kwargs_match_sdk_signature() -> None:
     llm, _ = _llm()
     assert [t async for t in llm.stream("sys", "hi")] == ["o", "k"]
+
+
+def test_default_model_is_known_to_sdk() -> None:
+    import typing
+
+    from anthropic.types import ModelParam
+
+    from contextcraft.config import Settings
+
+    (known,) = [a for a in typing.get_args(ModelParam) if typing.get_origin(a) is typing.Literal]
+    assert Settings.model_fields["anthropic_model"].default in typing.get_args(known)
