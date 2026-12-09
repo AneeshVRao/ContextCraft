@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Per-question Gemini model** — `contextcraft ask --model gemini-4-hydrogen` and a `model` field on `POST /ask` opt one question into `gemini-4-hydrogen`. Only `gemini-3.5-flash-lite` and `gemini-4-hydrogen` are accepted (CLI exits 1, API returns 422), and only with the Gemini LLM provider (API returns 400 otherwise).
 - **`POST /index` access control** — requires `Authorization: Bearer <CONTEXTCRAFT_API_TOKEN>` when the token is set; otherwise only paths inside `CONTEXTCRAFT_ALLOWED_INDEX_ROOTS` are accepted. With neither set, `/index` is refused.
-- **Gemini provider** — Default embeddings (`text-embedding-004`) and chat (`gemini-1.5-flash`) via `google-genai`; zero-cost local dev with a free AI Studio key.
+- **Gemini provider** — Default embeddings (`gemini-embedding-2`) and chat (`gemini-3.5-flash-lite`) via `google-genai`; zero-cost local dev with a free AI Studio key.
 - **Production startup checks** (`startup.py`) — API lifespan verifies PostgreSQL, pgvector extension, provider API keys, and Ollama reachability when configured.
 - **Security module** (`security.py`) — Repo path validation (blocks sensitive dirs and symlink escape), query sanitization (500-char cap, control-char strip), Ollama URL SSRF guard (localhost-only unless `CONTEXTCRAFT_OLLAMA_ALLOW_REMOTE=true`).
 - **API rate limiting** — `slowapi` on `POST /ask` (10 requests/minute per IP).

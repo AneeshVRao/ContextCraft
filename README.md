@@ -19,13 +19,14 @@ code structure — not just text.
 2. **Builds a dependency graph** — resolves Python imports and class inheritance into
    `chunk_edges` for context expansion across file boundaries.
 3. **Enriches** every chunk with `git blame` author metadata and per-file commit history.
-4. **Embeds** chunks (default: Gemini `gemini-embedding-2`) and stores vectors in
+4. **Embeds** chunks (default: Gemini `gemini-embedding-2`, 1536 dimensions, with Google's
+   code-retrieval task instruction on questions) and stores vectors in
    PostgreSQL + [pgvector](https://github.com/pgvector/pgvector) with an HNSW index.
 5. **Searches** with hybrid Reciprocal Rank Fusion — vector cosine similarity and
    PostgreSQL full-text search merged without raw score normalization.
    Supports simultaneous **multi-repo** queries with per-repo RRF normalization
    to prevent large codebases from drowning out smaller ones.
-6. **Reranks** with [Cohere](https://cohere.com/) `rerank-english-v3.0` when an
+6. **Reranks** with [Cohere](https://cohere.com/) `rerank-v5.0-pro` when an
    API key is configured — fetches 20 candidates, reranks to top 10.
 7. **Answers** via Gemini, OpenAI, Anthropic, or local **Ollama**, grounded in
    retrieved code with file paths, line numbers, and git author context.
@@ -163,6 +164,7 @@ contextcraft ask "Explain the DB pool" --all-repos
 contextcraft ask "Caching layer" --repos repo-a,repo-b
 contextcraft ask "Database client setup" --with-deps   # expand 1-hop imports
 contextcraft ask "Quick lookup" --no-rerank            # skip Cohere, lower latency
+contextcraft ask "Tricky refactor" --model gemini-4-hydrogen  # stronger Gemini model for one question
 ```
 
 ### `contextcraft status`
@@ -200,12 +202,14 @@ All settings use the `CONTEXTCRAFT_` prefix. Full list in `.env.example`.
 |---|---|---|
 | `CONTEXTCRAFT_DATABASE_URL` | `postgresql://contextcraft:…@localhost:5432/contextcraft` | Postgres connection string |
 | `CONTEXTCRAFT_GEMINI_API_KEY` | — | Gemini embeddings + LLM (default provider) |
-| `CONTEXTCRAFT_GEMINI_MODEL` | `gemini-3.1-flash-lite` | Gemini LLM model |
+| `CONTEXTCRAFT_GEMINI_CHAT_MODEL` | `gemini-3.5-flash-lite` | Gemini LLM model. One question can opt into `gemini-4-hydrogen` with `ask --model` or `"model"` on `POST /ask` |
+| `CONTEXTCRAFT_EMBEDDING_MODEL` | `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) | Leave unset to use the provider's default. After changing it, run `index --re-embed` |
 | `CONTEXTCRAFT_EMBEDDING_PROVIDER` | `gemini` | `gemini` or `openai` |
 | `CONTEXTCRAFT_LLM_PROVIDER` | `gemini` | `gemini`, `openai`, `anthropic`, `ollama` |
 | `CONTEXTCRAFT_OPENAI_API_KEY` | — | Required when using OpenAI provider |
 | `CONTEXTCRAFT_COHERE_API_KEY` | — | Enables Cohere reranking |
 | `CONTEXTCRAFT_RERANK_ENABLED` | `true` | Toggle reranker on/off |
+| `CONTEXTCRAFT_RERANK_MODEL` | `rerank-v5.0-pro` | `rerank-v5.0-fast` for lower latency |
 | `CONTEXTCRAFT_OLLAMA_BASE_URL` | `http://localhost:11434` | Local Ollama endpoint |
 | `CONTEXTCRAFT_OLLAMA_MODEL` | `qwen2.5-coder:7b` | Ollama model for local inference |
 | `CONTEXTCRAFT_OLLAMA_ALLOW_REMOTE` | `false` | Allow non-localhost Ollama URLs |
