@@ -7,19 +7,19 @@ export interface Repo {
 }
 
 export interface SourceChunk {
-  id: number;
+  id: string;
   file_path: string;
   start_line: number;
   end_line: number;
   content: string;
   chunk_type: string;
   name: string;
-  git_blame?: Record<string, string>;
+  git_blame?: { last_commit?: string; last_author?: string; last_date?: string };
   similarity_score?: number;
 }
 
 export interface AskResponseEvent {
-  type: "token" | "sources" | "error" | "done";
+  type: "token" | "warning" | "sources" | "error" | "done";
   content?: string;
   sources?: SourceChunk[];
   error?: string;

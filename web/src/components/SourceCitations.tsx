@@ -11,11 +11,11 @@ interface SourceCitationsProps {
 }
 
 export function SourceCitations({ sources }: SourceCitationsProps) {
-  const [highlightedSources, setHighlightedSources] = useState<Record<number, string>>({});
+  const [highlightedSources, setHighlightedSources] = useState<Record<string, string>>({});
 
   useEffect(() => {
     async function highlight() {
-      const newHighlighted: Record<number, string> = {};
+      const newHighlighted: Record<string, string> = {};
       
       for (const source of sources) {
         // Guess language from file extension
@@ -63,10 +63,10 @@ export function SourceCitations({ sources }: SourceCitationsProps) {
                   {source.similarity_score.toFixed(3)}
                 </span>
               )}
-              {source.git_blame && Object.keys(source.git_blame).length > 0 && (
+              {source.git_blame?.last_commit && (
                 <span title="Git Blame">
                   <GitCommit size={12} style={{ display: "inline", marginRight: "4px" }} />
-                  {Object.values(source.git_blame)[0]?.substring(0, 7)}
+                  {source.git_blame.last_commit.substring(0, 7)}
                 </span>
               )}
             </div>

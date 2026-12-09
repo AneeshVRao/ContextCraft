@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -68,3 +69,25 @@ async def test_ask_passes_rate_limiter(stubbed: CodeChunk) -> None:
     resp = await _ask()
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/event-stream")
+
+
+async def test_ask_streams_json_events(stubbed: CodeChunk) -> None:
+    resp = await _ask()
+    assert resp.status_code == 200
+
+    events = [
+        json.loads(line[len("data:") :])
+        for line in resp.text.splitlines()
+        if line.startswith("data:")
+    ]
+    assert [e["type"] for e in events] == ["token", "token", "sources", "done"]
+    assert "".join(e["content"] for e in events if e["type"] == "token") == "Hello world"
+
+    (src,) = events[2]["sources"]
+    assert src["id"] == str(stubbed.id)
+    assert src["file_path"] == "pkg/a.py"
+    assert (src["start_line"], src["end_line"]) == (1, 2)
+    assert src["content"] == stubbed.content
+    assert src["name"] == "f"
+    assert src["chunk_type"] == "function"
+    assert src["similarity_score"] == 0.5
