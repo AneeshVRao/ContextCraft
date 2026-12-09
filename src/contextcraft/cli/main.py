@@ -207,6 +207,9 @@ def index(
         # The pool is closed here, not in _index_async: POST /index shares the API's pool.
         try:
             await _index_async(resolved, incremental, skip_embeddings, skip_git)
+        except EmbeddingQuotaExhaustedError as e:
+            console.print(f"  [red]✗ {e}[/red]")
+            raise typer.Exit(1) from e
         finally:
             await close_pool()
 
@@ -334,10 +337,9 @@ async def _index_async(
                 batch = texts[i : i + batch_size]
                 try:
                     embeddings = await embedder.embed(batch)
-                except EmbeddingQuotaExhaustedError as e:
+                except EmbeddingQuotaExhaustedError:
                     progress.stop()
-                    console.print(f"  [red]✗ {e}[/red]")
-                    raise typer.Exit(1) from e
+                    raise
                 new_vectors.update(zip(hashes[i : i + batch_size], embeddings, strict=True))
                 progress.advance(embed_task, len(batch))
 

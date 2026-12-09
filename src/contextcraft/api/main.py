@@ -137,6 +137,12 @@ async def list_repos() -> list[RepoResponse]:
     ]
 
 
+def _log_index_failure(task: asyncio.Task[Any]) -> None:
+    """Background indexing has no caller to raise to: log its failure."""
+    if not task.cancelled() and (exc := task.exception()) is not None:
+        logger.error("Background indexing failed", exc_info=exc)
+
+
 @app.post("/index")
 async def index_repo(
     request: IndexRequest, authorization: str | None = Header(default=None)
@@ -150,18 +156,20 @@ async def index_repo(
         authorization or "", f"Bearer {settings.api_token}"
     ):
         raise HTTPException(status_code=401, detail="Invalid or missing bearer token")
-    try:
-        repo_path = validate_repo_path(Path(request.repo_path))
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # Check the roots before touching the path, so callers can't learn what exists outside them.
+    requested = Path(request.repo_path).expanduser().resolve()
     if not settings.api_token and not any(
-        repo_path.is_relative_to(Path(root).resolve()) for root in settings.allowed_index_roots
+        requested.is_relative_to(Path(root).resolve()) for root in settings.allowed_index_roots
     ):
         raise HTTPException(
             status_code=403,
             detail="Indexing is disabled: set CONTEXTCRAFT_API_TOKEN, or put the path "
             "inside CONTEXTCRAFT_ALLOWED_INDEX_ROOTS",
         )
+    try:
+        repo_path = validate_repo_path(requested)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     from contextcraft.cli.main import _index_async
 
@@ -175,6 +183,7 @@ async def index_repo(
     )
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
+    task.add_done_callback(_log_index_failure)
 
     return {"status": "indexing_started", "repo_path": str(repo_path)}
 
