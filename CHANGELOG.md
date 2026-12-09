@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- `POST /index` no longer closes the API's shared DB pool when indexing finishes; only the CLI `index` command closes it.
 - BM25 leg of hybrid search orders by rank before `LIMIT 60`, so the top matches are guaranteed rather than relying on window-function output order. Adds the first DB-backed test (uses the CI Postgres service).
 - Git blame no longer stores `summary`/`previous` as commit hashes: only `<sha> <orig> <final>` header lines set the hash.
 - `.tsx` files are parsed with the `tsx` tree-sitter grammar (JSX caused parse errors and dropped chunks).

@@ -187,7 +187,15 @@ def index(
     except ValueError as exc:
         console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(1) from exc
-    asyncio.run(_index_async(resolved, incremental, skip_embeddings, skip_git))
+
+    async def _run() -> None:
+        # The pool is closed here, not in _index_async: POST /index shares the API's pool.
+        try:
+            await _index_async(resolved, incremental, skip_embeddings, skip_git)
+        finally:
+            await close_pool()
+
+    asyncio.run(_run())
 
 
 async def _index_async(
@@ -227,7 +235,6 @@ async def _index_async(
 
     if not files_to_process:
         console.print("  [green]No files to process — index is up to date[/green]")
-        await close_pool()
         return
 
     # Detect languages
@@ -357,8 +364,6 @@ async def _index_async(
         f"\n  [bold green]Done![/bold green] Indexed {count} chunks from "
         f"[cyan]{repo_path.name}[/cyan]\n"
     )
-
-    await close_pool()
 
 
 @app.command()
