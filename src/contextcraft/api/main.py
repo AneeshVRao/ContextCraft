@@ -273,6 +273,7 @@ async def ask_question(request: Request, body: AskRequest) -> EventSourceRespons
     context = build_context(
         results,
         repo_path=primary_repo_path,
+        repo_paths={r.id: r.local_path for r in target_repos},
         expand_deps=body.expand_deps,
         dep_chunks=dep_results,
     )

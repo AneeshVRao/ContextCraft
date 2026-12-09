@@ -112,3 +112,54 @@ async def test_llm_error_mid_stream_sends_error_then_done(
     assert [e["type"] for e in events] == ["token", "error", "done"]
     assert events[1]["content"]
     assert "AIza" not in resp.text  # the raw exception never reaches the client
+
+
+async def test_multi_repo_context_reads_each_repo(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    repos, chunks = [], []
+    for label in ("A", "B"):
+        root = tmp_path / label
+        root.mkdir()
+        (root / "a.py").write_text(f"def f():\n    return '{label}-only'\n", encoding="utf-8")
+        repo = Repository(id=uuid4(), name=label, local_path=str(root))
+        repos.append(repo)
+        chunks.append(
+            CodeChunk(
+                repo_id=repo.id,
+                file_path="a.py",
+                chunk_type=ChunkType.FUNCTION,
+                name="f",
+                content="def f(): ...",
+                start_line=1,
+                end_line=2,
+                language=Language.PYTHON,
+            )
+        )
+    seen: list[str] = []
+
+    class _CaptureLLM:
+        async def stream(self, system_prompt: str, user_message: str) -> AsyncIterator[str]:
+            seen.append(user_message)
+            yield "ok"
+
+    async def list_repositories() -> list[Repository]:
+        return repos
+
+    async def hybrid_search(**_: Any) -> list[SearchResult]:
+        return [SearchResult(chunk=c, score=0.5, rank=i) for i, c in enumerate(chunks)]
+
+    monkeypatch.setattr(api.chunks_repo, "list_repositories", list_repositories)
+    monkeypatch.setattr(api, "hybrid_search", hybrid_search)
+    monkeypatch.setattr(api, "GeminiEmbedder", _Embedder)
+    monkeypatch.setattr(gemini_llm, "GeminiLLM", _CaptureLLM)
+    monkeypatch.setattr(api.settings, "embedding_provider", "gemini")
+    monkeypatch.setattr(api.settings, "gemini_api_key", "test")
+    monkeypatch.setattr(api.settings, "llm_provider", "gemini")
+    monkeypatch.setattr(api.settings, "rerank_enabled", False)
+
+    transport = httpx.ASGITransport(app=api.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+        resp = await client.post("/ask", json={"question": "f?", "all_repos": True})
+    assert resp.status_code == 200
+    assert "A-only" in seen[0] and "B-only" in seen[0]

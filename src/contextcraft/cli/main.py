@@ -515,6 +515,7 @@ async def _ask_async(
     context = build_context(
         results,
         repo_path=primary_repo_path,
+        repo_paths={r.id: r.local_path for r in target_repos},
         expand_deps=with_deps,
         dep_chunks=dep_results,
     )
