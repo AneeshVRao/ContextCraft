@@ -8,6 +8,7 @@ The caller then slices out the relevant ranges for each code chunk.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -59,6 +60,10 @@ async def get_file_blame(repo_path: str | Path, file_path: str) -> dict[int, Lin
     return _parse_porcelain(stdout)
 
 
+# Header: <40-hex hash> <orig-line> <final-line> [<group-lines>]
+_HEADER_RE = re.compile(r"^([0-9a-f]{40}) \d+ (\d+)(?: \d+)?$")
+
+
 def _parse_porcelain(output: str) -> dict[int, LineBlame]:
     """Parse ``git blame --porcelain`` output.
 
@@ -86,14 +91,10 @@ def _parse_porcelain(output: str) -> dict[int, LineBlame]:
         line = lines[i]
 
         # Header line: <hash> <orig-line> <final-line> [<group-lines>]
-        if len(line) >= 40 and line[0] not in ("\t", " ") and not line.startswith("author"):
-            parts = line.split()
-            if len(parts) >= 3:
-                try:
-                    current_hash = parts[0]
-                    current_line = int(parts[2])  # final line number (1-indexed)
-                except (ValueError, IndexError):
-                    pass
+        header = _HEADER_RE.match(line)
+        if header:
+            current_hash = header.group(1)
+            current_line = int(header.group(2))  # final line number (1-indexed)
 
         elif line.startswith("author "):
             current_author = line[len("author ") :]
