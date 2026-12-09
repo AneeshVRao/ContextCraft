@@ -125,3 +125,23 @@ async def test_incremental_removes_non_ascii_path(repo: Path) -> None:
     _git(repo, "commit", "-q", "-m", "drop cafe")
     await _incremental(repo)
     assert "café.py" not in await _files(repo)
+
+
+async def test_incremental_after_model_change_re_embeds_unchanged_files_too(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Changed files alone would leave the rest of the repo in the old vector space."""
+    _write(repo, "app.py", FILES["app.py"].replace("helper()", "helper() + 1"))
+    _git(repo, "commit", "-qam", "change app")
+    texts: list[str] = []
+
+    class _Recording:
+        async def embed(self, batch: list[str]) -> list[list[float]]:
+            texts.extend(batch)
+            return [[0.2] * 1536 for _ in batch]
+
+    monkeypatch.setattr(cli, "_get_embedder", lambda: _Recording())
+    monkeypatch.setattr(settings, "embedding_model", "gemini-embedding-3")
+    await _incremental(repo)
+    assert len(texts) == 4  # helper, run, main, gone: every chunk, not just app.py's
+    assert await _files(repo) == set(FILES)

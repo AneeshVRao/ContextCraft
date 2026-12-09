@@ -140,3 +140,57 @@ async def test_missing_embeddings_warning_names_full_index(
     monkeypatch.setattr(cli, "console", out)
     await _index(repo, monkeypatch, skip_embeddings=True)
     assert "next full index" in out.export_text()
+
+
+async def _stored_fingerprint(path: Path) -> str | None:
+    found = await chunks_repo.get_repository_by_path(str(path))
+    assert found is not None
+    return found.embedding_fingerprint
+
+
+async def test_index_stores_the_embedding_fingerprint(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextcraft.embeddings.base import embedding_fingerprint
+
+    await _index(repo, monkeypatch)
+    assert await _stored_fingerprint(repo) == embedding_fingerprint()
+
+
+async def test_model_change_re_embeds_everything_on_a_plain_index(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rich.console import Console
+
+    await _index(repo, monkeypatch)
+    monkeypatch.setattr(settings, "embedding_model", "gemini-embedding-3")
+    out = Console(record=True, width=200)
+    monkeypatch.setattr(cli, "console", out)
+    second = await _index(repo, monkeypatch)
+    assert len(second.texts) == 2
+    assert "re-embedding all chunks" in out.export_text()
+    assert (await _stored_fingerprint(repo) or "").find("gemini-embedding-3") >= 0
+
+
+async def test_legacy_index_without_fingerprint_is_re_embedded(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An index made before fingerprints existed holds vectors of unknown origin."""
+    await _index(repo, monkeypatch)
+    pool = await connection.get_pool()
+    await pool.execute(
+        "UPDATE repositories SET embedding_fingerprint = NULL WHERE local_path = $1", str(repo)
+    )
+    second = await _index(repo, monkeypatch)
+    assert len(second.texts) == 2
+
+
+async def test_skip_embeddings_after_model_change_keeps_vectors_and_old_fingerprint(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _index(repo, monkeypatch)
+    before = await _stored_fingerprint(repo)
+    monkeypatch.setattr(settings, "embedding_model", "gemini-embedding-3")
+    await _index(repo, monkeypatch, skip_embeddings=True)
+    assert await _has_embedding(repo) == {"helper": True, "run": True}
+    assert await _stored_fingerprint(repo) == before

@@ -37,7 +37,11 @@ from rich.table import Table
 from contextcraft.config import GeminiChatModel, settings
 from contextcraft.db import chunks_repo
 from contextcraft.db.connection import close_pool, get_pool, run_migrations
-from contextcraft.embeddings.base import BaseEmbedder, EmbeddingQuotaExhaustedError
+from contextcraft.embeddings.base import (
+    BaseEmbedder,
+    EmbeddingQuotaExhaustedError,
+    embedding_fingerprint,
+)
 from contextcraft.git.async_git import run_git
 from contextcraft.git.blame import get_chunk_blame, get_file_blame
 from contextcraft.git.history import get_file_history
@@ -244,12 +248,27 @@ async def _index_async(
     head_commit = await _get_head_commit(repo_path)
     repo = await chunks_repo.get_repository_by_path(str(repo_path))
 
+    # Stored vectors made by another model or text format (or of unknown origin, NULL)
+    # live in a different vector space: when this run can embed, replace them all.
+    fingerprint = embedding_fingerprint()
+    will_embed = not skip_embeddings and bool(
+        (settings.embedding_provider == "gemini" and settings.gemini_api_key)
+        or (settings.embedding_provider == "openai" and settings.openai_api_key)
+    )
+    stale = will_embed and repo is not None and repo.embedding_fingerprint != fingerprint
+    if stale:
+        console.print(
+            "  [yellow]Embedding model or text format changed since the last index — "
+            "re-embedding all chunks (full index)[/yellow]"
+        )
+        re_embed = True
+
     # --- Determine files to process ---
     all_files = _collect_files(repo_path)
     files_to_process = all_files
     removed: set[str] = set()
 
-    if incremental and repo and repo.last_commit_hash:
+    if incremental and repo and repo.last_commit_hash and not stale:
         diff = await _get_changed_files(repo_path, repo.last_commit_hash)
         if diff is not None:
             changed, removed = diff
@@ -318,10 +337,7 @@ async def _index_async(
         for chunk in all_chunks:
             chunk.embedding = by_hash.get(chunk.content_hash)
 
-    if not skip_embeddings and (
-        (settings.embedding_provider == "gemini" and settings.gemini_api_key)
-        or (settings.embedding_provider == "openai" and settings.openai_api_key)
-    ):
+    if will_embed:
         # Embed each content hash not already stored once; copy the vector to every chunk.
         todo = {c.content_hash: c.content for c in all_chunks if c.embedding is None}
         hashes, texts = list(todo), list(todo.values())
@@ -402,6 +418,10 @@ async def _index_async(
             languages=list(languages_seen),
             last_commit_hash=head_commit,
             conn=conn,
+            # Without embedding, the stored vectors (and so their fingerprint) are kept.
+            embedding_fingerprint=fingerprint
+            if will_embed
+            else (repo.embedding_fingerprint if repo else None),
         )
         repo_id = repo_record.id
         for chunk in all_chunks:

@@ -34,6 +34,7 @@ async def upsert_repository(
     languages: list[Language] | None = None,
     last_commit_hash: str | None = None,
     conn: asyncpg.Connection | None = None,
+    embedding_fingerprint: str | None = None,
 ) -> Repository:
     """Insert or update a repository record.  Returns the ``Repository``.
 
@@ -44,12 +45,14 @@ async def upsert_repository(
 
     row = await db.fetchrow(
         """
-        INSERT INTO repositories (name, local_path, language, last_commit_hash, last_indexed_at)
-        VALUES ($1, $2, $3, $4, NOW())
+        INSERT INTO repositories
+            (name, local_path, language, last_commit_hash, embedding_fingerprint, last_indexed_at)
+        VALUES ($1, $2, $3, $4, $5, NOW())
         ON CONFLICT (local_path) DO UPDATE
             SET name            = EXCLUDED.name,
                 language        = EXCLUDED.language,
                 last_commit_hash = EXCLUDED.last_commit_hash,
+                embedding_fingerprint = EXCLUDED.embedding_fingerprint,
                 last_indexed_at  = NOW()
         RETURNING *
         """,
@@ -57,6 +60,7 @@ async def upsert_repository(
         local_path,
         lang_list,
         last_commit_hash,
+        embedding_fingerprint,
     )
     return _row_to_repository(row)
 
@@ -236,6 +240,7 @@ def _row_to_repository(row: asyncpg.Record) -> Repository:
         last_commit_hash=row["last_commit_hash"],
         chunk_count=row["chunk_count"],
         created_at=row["created_at"],
+        embedding_fingerprint=row["embedding_fingerprint"],
     )
 
 

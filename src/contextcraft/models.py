@@ -139,6 +139,7 @@ class Repository(BaseModel):
     last_commit_hash: str | None = None
     chunk_count: int = 0
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    embedding_fingerprint: str | None = None  # embeddings.base.embedding_fingerprint()
 
 
 class SearchResult(BaseModel):

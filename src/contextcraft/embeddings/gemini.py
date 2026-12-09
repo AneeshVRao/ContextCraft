@@ -56,6 +56,7 @@ def _quota_details(err: errors.APIError) -> tuple[bool, float | None]:
 # Asymmetric retrieval forms for gemini-embedding-2 (ai.google.dev embeddings docs,
 # "Code retrieval" row). Our chunks have no title, which the docs spell "none".
 # Older models (a .env pinning text-embedding-004) get no prefix, keeping their vectors valid.
+# Changing either form or the gating: bump EMBEDDING_FORMAT_VERSION in embeddings/base.py.
 DOCUMENT_PREFIX = "title: none | text: "
 QUERY_PREFIX = "task: code retrieval | query: "
 
