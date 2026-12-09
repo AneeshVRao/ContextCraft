@@ -72,3 +72,9 @@ def test_default_model_is_known_to_sdk() -> None:
 
     (known,) = [a for a in typing.get_args(ModelParam) if typing.get_origin(a) is typing.Literal]
     assert Settings.model_fields["anthropic_model"].default in typing.get_args(known)
+
+
+def test_default_model_is_sonnet_for_cost() -> None:
+    from contextcraft.config import Settings
+
+    assert Settings.model_fields["anthropic_model"].default == "claude-sonnet-5-5"
