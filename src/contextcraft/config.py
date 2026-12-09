@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     embedding_provider: str = "gemini"  # "openai" | "gemini"
     openai_api_key: str = ""
     gemini_api_key: str = ""
-    embedding_model: str = "text-embedding-004"  # Gemini default
+    embedding_model: str = "gemini-embedding-2"  # Gemini default
     embedding_batch_size: int = 100
     embedding_max_concurrent: int = 5
 
