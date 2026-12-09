@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- **Embeddings survive `--skip-embeddings`** — a full index with `--skip-embeddings`, or with no embedding key set, no longer wipes stored vectors: chunks whose content is unchanged keep their embedding, new ones stay unembedded (and are counted in a warning) until the next index with a key.
 - **Module chunk span** — top-level assignments form one module chunk per contiguous block instead of one chunk from the first to the last assignment, so context no longer shows most of a file. An import of a module-level name links only to the block that assigns it (offline `src/`: 192 → 199 chunks, 216 → 220 edges).
 - **Quota-aware Gemini embedding** — a 429 now retries only the failed request (at most 3 tries), waiting the `retryDelay` the API returns, instead of re-sending the whole batch. When the daily quota is used up, indexing stops at once with "Gemini daily embedding quota exhausted, resets at midnight Pacific; old index kept".
 - **Atomic indexing** — `index` parses, embeds and resolves edges first, then replaces the repo's chunks and edges (and updates the repository row) in one transaction. A failure partway, e.g. an embedding quota error, leaves the old index untouched instead of an empty repo. A full re-index now also drops chunks of deleted files.

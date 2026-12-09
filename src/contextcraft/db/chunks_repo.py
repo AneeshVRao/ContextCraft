@@ -169,6 +169,17 @@ async def get_chunks_by_file(repo_id: UUID, file_path: str) -> list[CodeChunk]:
     return [_row_to_chunk(r) for r in rows]
 
 
+async def get_embeddings_by_hash(repo_id: UUID) -> dict[str, list[float]]:
+    """Return ``{content_hash: embedding}`` for the repository's embedded chunks."""
+    pool = await get_pool()
+    rows = await pool.fetch(
+        "SELECT DISTINCT ON (content_hash) content_hash, embedding::text AS embedding"
+        " FROM code_chunks WHERE repo_id = $1 AND embedding IS NOT NULL",
+        repo_id,
+    )
+    return {r["content_hash"]: json.loads(r["embedding"]) for r in rows}
+
+
 async def get_content_hashes(repo_id: UUID) -> dict[str, set[str]]:
     """Return a mapping of ``{file_path: {content_hash, …}}`` for all chunks
     in the repository.  Used to detect which files need re-indexing."""
