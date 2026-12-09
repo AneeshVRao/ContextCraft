@@ -72,7 +72,7 @@ def build_chunk_registry(
     return registry
 
 
-_FROM_RE = re.compile(r"from\s+(\w+(?:\.\w+)*)\s+import\s+(.+)")
+_FROM_RE = re.compile(r"from\s+(\.*\w+(?:\.\w+)*|\.+)\s+import\s+(.+)")
 _IMPORT_RE = re.compile(r"import\s+(.+)")
 
 
@@ -81,7 +81,8 @@ def _parse_import(stmt: str) -> list[tuple[str, str | None, str]]:
 
     ``name`` is ``None`` for ``import x``. ``local_token`` is what the code
     uses to refer to it (the alias, or the dotted module for ``import a.b``).
-    Relative and star imports yield nothing.
+    Relative modules keep their leading dots (see ``_absolute``); star imports
+    yield nothing.
     """
     flat = " ".join(stmt.replace("(", " ").replace(")", " ").replace("\\", " ").split())
     bindings: list[tuple[str, str | None, str]] = []
@@ -96,6 +97,18 @@ def _parse_import(stmt: str) -> list[tuple[str, str | None, str]]:
             if bits:
                 bindings.append((bits[0], None, bits[-1]))
     return bindings
+
+
+def _absolute(module: str, package: str) -> str:
+    """Resolve a relative *module* (``.base``, ``..core``) against dotted *package*."""
+    rest = module.lstrip(".")
+    up = len(module) - len(rest) - 1  # "." is the package itself
+    if up < 0:
+        return module
+    parts = package.split(".")
+    if up >= len(parts):
+        return module  # climbs above the top package: leave it unresolvable
+    return ".".join(parts[: len(parts) - up] + ([rest] if rest else []))
 
 
 def _uses(token: str, code: str) -> bool:
@@ -154,10 +167,13 @@ def _resolve_binding(
         for stmt in reexports:
             for mod2, name2, token2 in _parse_import(stmt):
                 if token2 == name and name2 is not None:
+                    mod2 = _absolute(mod2, module)  # ``module`` is the __init__'s package
                     found = _resolve_binding(mod2, name2, name, code, registry, modules, False)
                     return [(c, 0.5) for c, _ in found]
     blocks = [c for c in file_chunks if c.chunk_type == ChunkType.MODULE]
     assigning = [c for c in blocks if _assigns(c.content, name)]
+    if path.endswith("__init__.py"):  # a package's __init__ is not the definition
+        return [(c, 1.0) for c in assigning]
     return [(c, 1.0) for c in assigning or blocks]
 
 

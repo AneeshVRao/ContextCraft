@@ -398,6 +398,45 @@ class TestPreciseImportEdges(unittest.TestCase):
         ]
         assert ("a", "Cohere", 0.5) in _edges(chunks)
 
+    def test_relative_reexport_resolves_to_definition(self) -> None:
+        reexport = "from .base import Base"
+        chunks = [
+            _make_chunk(
+                "src/pkg/sub/__init__.py",
+                name="__init__",
+                chunk_type=ChunkType.MODULE,
+                content='__all__ = ["Base"]',
+                imports=[reexport],
+            ),
+            _make_chunk("src/pkg/sub/base.py", name="Base", chunk_type=ChunkType.CLASS),
+            _make_chunk(
+                "src/pkg/use.py",
+                name="f",
+                content="def f(): return Base()",
+                imports=["from pkg.sub import Base"],
+            ),
+        ]
+        assert _edges(chunks) == {("f", "Base", 0.5)}
+
+    def test_parent_relative_reexport(self) -> None:
+        chunks = [
+            _make_chunk(
+                "src/pkg/sub/__init__.py",
+                name="__init__",
+                chunk_type=ChunkType.MODULE,
+                content='__all__ = ["X"]',
+                imports=["from ..core import X"],
+            ),
+            _make_chunk("src/pkg/core.py", name="X", chunk_type=ChunkType.CLASS),
+            _make_chunk(
+                "src/pkg/use.py",
+                name="f",
+                content="def f(): return X()",
+                imports=["from pkg.sub import X"],
+            ),
+        ]
+        assert _edges(chunks) == {("f", "X", 0.5)}
+
     def test_real_layout_links_function_to_function(self) -> None:
         from contextcraft.parser.ast_parser import parse_file
 
