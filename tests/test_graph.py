@@ -388,3 +388,18 @@ class TestPreciseImportEdges(unittest.TestCase):
         targets = {t for s, t, _ in _edges(chunks) if s == "ask_question"}
         assert "hybrid_search" in targets
         assert "_search_one_repo" not in targets
+
+
+@pytest.mark.unit
+class TestLazyImportEdges(unittest.TestCase):
+    def test_real_layout_lazy_import_forms_edge(self) -> None:
+        from contextcraft.parser.ast_parser import parse_file
+
+        chunks = [
+            c
+            for p in sorted((REPO_ROOT / "src" / "contextcraft").rglob("*.py"))
+            for c in parse_file(p, repo_root=REPO_ROOT)
+        ]
+        # cli.main._ask_async imports expand_with_deps inside its body.
+        targets = {t for s, t, _ in _edges(chunks) if s == "_ask_async"}
+        assert "expand_with_deps" in targets
