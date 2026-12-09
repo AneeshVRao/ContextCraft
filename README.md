@@ -173,10 +173,14 @@ Lists indexed repositories, languages, chunk counts, and last index time.
 |---|---|---|
 | `GET` | `/health` | `{"status":"ok","version":"…"}` |
 | `GET` | `/repos` | List indexed repositories |
-| `POST` | `/index` | Start background indexing |
+| `POST` | `/index` | Start background indexing (needs a token or an allowed root, see below) |
 | `POST` | `/ask` | SSE stream: `token`, `sources`, `done` events |
 
 `POST /ask` is rate-limited to **10 requests/minute per IP**.
+
+`POST /index` is disabled by default. Set `CONTEXTCRAFT_API_TOKEN` to require
+`Authorization: Bearer <token>`, or set `CONTEXTCRAFT_ALLOWED_INDEX_ROOTS` to allow
+unauthenticated indexing only of paths inside those directories.
 
 ```bash
 curl http://localhost:8000/health
@@ -202,6 +206,8 @@ All settings use the `CONTEXTCRAFT_` prefix. Full list in `.env.example`.
 | `CONTEXTCRAFT_OLLAMA_MODEL` | `qwen2.5-coder:7b` | Ollama model for local inference |
 | `CONTEXTCRAFT_OLLAMA_ALLOW_REMOTE` | `false` | Allow non-localhost Ollama URLs |
 | `CONTEXTCRAFT_ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | CORS origins (comma-separated) |
+| `CONTEXTCRAFT_API_TOKEN` | — | Bearer token required by `POST /index` when set |
+| `CONTEXTCRAFT_ALLOWED_INDEX_ROOTS` | — | Without a token, `POST /index` only accepts paths inside these roots (comma-separated) |
 | `CONTEXTCRAFT_SEARCH_TOP_K` | `10` | Chunks returned after search/rerank |
 | `CONTEXTCRAFT_API_PORT` | `8000` | API listen port |
 
