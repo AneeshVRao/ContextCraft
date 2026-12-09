@@ -23,3 +23,21 @@ def test_allowed_origins_comma_separated_as_in_env_example(
     assert "," in value
     monkeypatch.setenv("CONTEXTCRAFT_ALLOWED_ORIGINS", value)
     assert Settings().allowed_origins == [v.strip() for v in value.split(",")]
+
+
+def _bare_settings(monkeypatch: pytest.MonkeyPatch, **env: str) -> Settings:
+    """Settings from code defaults plus ``env`` only: no .env file, no stray env vars."""
+    for name in (
+        "EMBEDDING_PROVIDER",
+        "EMBEDDING_MODEL",
+        "GEMINI_CHAT_MODEL",
+        "RERANK_MODEL",
+    ):
+        monkeypatch.delenv(f"CONTEXTCRAFT_{name}", raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(f"CONTEXTCRAFT_{name}", value)
+    return Settings(_env_file=None)  # type: ignore[call-arg]
+
+
+def test_default_embedding_model_is_gemini_embedding_2(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _bare_settings(monkeypatch).embedding_model == "gemini-embedding-2"

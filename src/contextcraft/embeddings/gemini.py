@@ -1,7 +1,7 @@
 """Gemini Embedder.
 
 Uses the official google-genai library to generate embeddings.
-Default model is `text-embedding-004`.
+Default model is `gemini-embedding-2` (1536 dimensions).
 """
 
 from __future__ import annotations
