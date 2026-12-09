@@ -20,7 +20,8 @@ export default function Home() {
   const [answer, setAnswer] = useState("");
   const [sources, setSources] = useState<SourceChunk[]>([]);
   const [error, setError] = useState("");
-  
+  const [apiVersion, setApiVersion] = useState<string | null>(null);
+
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   // Fetch repos on load
@@ -40,6 +41,11 @@ export default function Home() {
       }
     }
     fetchRepos();
+
+    fetch("/api/health")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setApiVersion(data?.version ?? null))
+      .catch(() => setApiVersion(null));
   }, []);
 
   // Auto scroll
@@ -261,7 +267,7 @@ export default function Home() {
             : `${selectedRepos.reduce((acc, r) => acc + r.chunk_count, 0)} chunks selected`}
         </div>
         <div className={styles.statusItem}>
-          ContextCraft v0.1.0 UI
+          {apiVersion ? `ContextCraft v${apiVersion}` : "ContextCraft (API offline)"}
         </div>
       </footer>
     </main>
