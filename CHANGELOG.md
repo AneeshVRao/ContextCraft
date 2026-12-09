@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- **`index --re-embed`** — embeds every chunk again, ignoring stored vectors; use it after changing `CONTEXTCRAFT_EMBEDDING_MODEL` or the embedding provider, since reuse is keyed on chunk content only. The missing-embeddings warning now says a full index (not `--incremental`) fills them in, and `--incremental` reads `git diff -z` so non-ASCII file names are added and removed correctly.
 - **Unresolvable `/index` paths** — a path that cannot be resolved (e.g. one containing a NUL byte) now gets the same 403 as any path outside the allowed roots, instead of HTTP 500.
 - **Dead code removed** — `search/vector_search.py`, `search/bm25_search.py` (superseded by `search/hybrid.py`), `get_content_hashes`, `delete_chunks_by_file`, `_get_ts_language`, `_extract_docstring_python`, the empty `api/routes/` package and the unused settings `embedding_dimensions`, `rerank_top_n` and `log_json` (`CONTEXTCRAFT_EMBEDDING_DIMENSIONS`, `CONTEXTCRAFT_RERANK_TOP_N` and `CONTEXTCRAFT_LOG_JSON` had no effect).
 - **Gemini network retries** — a timeout or connection reset while embedding now retries that request with exponential backoff (2 s, 4 s; at most 3 tries), separately from the 429 handling, instead of failing the whole index.

@@ -127,7 +127,7 @@ async def _get_changed_files(
 
     try:
         returncode, stdout, _stderr = await run_git(
-            ["diff", "--name-status", "-M", last_commit, "HEAD"],
+            ["diff", "-z", "--name-status", "-M", last_commit, "HEAD"],
             cwd=str(repo_path),
             timeout=30.0,
         )
@@ -137,13 +137,17 @@ async def _get_changed_files(
         return None
     changed: set[str] = set()
     removed: set[str] = set()
-    for line in stdout.splitlines():
-        status, *paths = line.split("\t")
-        if not paths:
-            continue
-        if status.startswith("D") or status.startswith("R"):
+    # -z: NUL-separated and unquoted, so non-ASCII paths come through as-is.
+    fields = stdout.split("\0")
+    i = 0
+    while i < len(fields) and fields[i]:
+        status = fields[i]
+        n = 2 if status[:1] in ("R", "C") else 1
+        paths = fields[i + 1 : i + 1 + n]
+        i += 1 + n
+        if status[:1] in ("D", "R"):
             removed.add(paths[0])
-        if not status.startswith("D"):
+        if status[:1] != "D":
             changed.add(paths[-1])
     return changed, removed
 
@@ -195,6 +199,9 @@ def index(
         False, "--skip-embeddings", help="Parse and store chunks without computing embeddings"
     ),
     skip_git: bool = typer.Option(False, "--skip-git", help="Skip git blame and history"),
+    re_embed: bool = typer.Option(
+        False, "--re-embed", help="Embed every chunk again (after changing the embedding model)"
+    ),
 ) -> None:
     """Index a codebase: parse → git blame → embed → store."""
     try:
@@ -206,7 +213,7 @@ def index(
     async def _run() -> None:
         # The pool is closed here, not in _index_async: POST /index shares the API's pool.
         try:
-            await _index_async(resolved, incremental, skip_embeddings, skip_git)
+            await _index_async(resolved, incremental, skip_embeddings, skip_git, re_embed)
         except EmbeddingQuotaExhaustedError as e:
             console.print(f"  [red]✗ {e}[/red]")
             raise typer.Exit(1) from e
@@ -221,6 +228,7 @@ async def _index_async(
     incremental: bool,
     skip_embeddings: bool,
     skip_git: bool,
+    re_embed: bool = False,
 ) -> None:
     if not repo_path.is_dir():
         console.print(f"[red]Error:[/red] {repo_path} is not a directory")
@@ -302,8 +310,9 @@ async def _index_async(
 
     # --- Embed ---
     # Chunks whose content is already embedded for this repo keep that vector, so
-    # skipping embeddings (or a missing key) never wipes stored vectors.
-    if repo:
+    # skipping embeddings (or a missing key) never wipes stored vectors. Reuse is keyed on
+    # content only, so after an embedding model change --re-embed must skip it.
+    if repo and not re_embed:
         by_hash = await chunks_repo.get_embeddings_by_hash(repo.id)
         for chunk in all_chunks:
             chunk.embedding = by_hash.get(chunk.content_hash)
@@ -357,8 +366,8 @@ async def _index_async(
     missing = sum(1 for c in all_chunks if c.embedding is None)
     if missing:
         console.print(
-            f"  [yellow]⚠ {missing} chunks have no embedding; the next index with a key "
-            "embeds them.[/yellow]"
+            f"  [yellow]⚠ {missing} chunks have no embedding; the next full index with a "
+            "key embeds them (--incremental only embeds changed files).[/yellow]"
         )
 
     # --- Resolve dependency graph (in memory) ---
