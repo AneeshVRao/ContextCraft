@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- **Relative re-exports** — `from .base import Base` (or `..core`) in a package `__init__.py` now links users of `pkg import Base` to `Base` at confidence 0.5, instead of to the `__init__` module chunk at 1.0; an `__init__.py` name that resolves nowhere now links nothing.
 - **Embedding reuse** — `index` embeds only chunks whose content hash is not already stored for the repo and copies the stored vector to the rest, so a no-change re-index makes 0 embedding requests (was one per chunk) and identical code is embedded once.
 - **Embeddings survive `--skip-embeddings`** — a full index with `--skip-embeddings`, or with no embedding key set, no longer wipes stored vectors: chunks whose content is unchanged keep their embedding, new ones stay unembedded (and are counted in a warning) until the next index with a key.
 - **Module chunk span** — top-level assignments form one module chunk per contiguous block instead of one chunk from the first to the last assignment, so context no longer shows most of a file. An import of a module-level name links only to the block that assigns it (offline `src/`: 192 → 199 chunks, 216 → 220 edges).
