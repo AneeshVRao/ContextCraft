@@ -22,5 +22,4 @@ export interface AskResponseEvent {
   type: "token" | "warning" | "sources" | "error" | "done";
   content?: string;
   sources?: SourceChunk[];
-  error?: string;
 }

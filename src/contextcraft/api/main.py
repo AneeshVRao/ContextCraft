@@ -330,6 +330,16 @@ Be concise but thorough. Use markdown formatting."""
             if close is not None:
                 await close()
             raise
+        except Exception:
+            # The raw error can carry provider details (keys, quotas): log it, send a safe message.
+            logger.exception("LLM stream failed")
+            yield _sse(
+                "error",
+                content=f"The {settings.llm_provider} model failed while answering. "
+                "Check the API logs and try again.",
+            )
+            yield _sse("done")
+            return
 
         yield _sse("sources", sources=sources)
         yield _sse("done")

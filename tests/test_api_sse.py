@@ -91,3 +91,24 @@ async def test_ask_streams_json_events(stubbed: CodeChunk) -> None:
     assert src["name"] == "f"
     assert src["chunk_type"] == "function"
     assert src["similarity_score"] == 0.5
+
+
+class _FailingLLM:
+    async def stream(self, system_prompt: str, user_message: str) -> AsyncIterator[str]:
+        yield "Partial"
+        raise RuntimeError("quota exceeded for key AIza-secret")
+
+
+async def test_llm_error_mid_stream_sends_error_then_done(
+    stubbed: CodeChunk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gemini_llm, "GeminiLLM", _FailingLLM)
+    resp = await _ask()
+    events = [
+        json.loads(line[len("data:") :])
+        for line in resp.text.splitlines()
+        if line.startswith("data:")
+    ]
+    assert [e["type"] for e in events] == ["token", "error", "done"]
+    assert events[1]["content"]
+    assert "AIza" not in resp.text  # the raw exception never reaches the client
