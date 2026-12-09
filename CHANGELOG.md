@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Docker hardening** — Multi-stage image runs as non-root `appuser`; `PORT` env respected in CMD.
 
 ### Changed
-- **Default Anthropic model** — `claude-opus-5-5` (the current recommended model) replaces `claude-sonnet-4-20250514`.
+- **Default Anthropic model** — `claude-sonnet-5-5` replaces `claude-sonnet-4-20250514` (Opus 5.5 costs twice as much per token; set `CONTEXTCRAFT_ANTHROPIC_MODEL=claude-opus-5-5` to use it).
 - **CI** — lint, typecheck and test jobs run on a Python 3.11 / 3.12 matrix.
 - **Dependencies** — Provider SDKs (`anthropic`, `openai`, `cohere`, `google-genai`) now have upper bounds; removed unused `structlog`, `gitpython`, `tiktoken`, `pgvector` and the defunct `typer[all]` extra.
 - **Default providers** — `embedding_provider` and `llm_provider` default to `gemini` (OpenAI and Anthropic remain swappable).

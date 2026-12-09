@@ -53,7 +53,7 @@ class Settings(BaseSettings):
     openai_chat_model: str = "gpt-4o"
     gemini_chat_model: str = "gemini-1.5-flash"
     anthropic_api_key: str = ""
-    anthropic_model: str = "claude-opus-5-5"
+    anthropic_model: str = "claude-sonnet-5-5"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5-coder:7b"
     # Allow non-localhost Ollama hosts (SSRF risk — trusted deployments only).
