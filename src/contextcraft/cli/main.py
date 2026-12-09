@@ -291,9 +291,14 @@ async def _index_async(
         (settings.embedding_provider == "gemini" and settings.gemini_api_key)
         or (settings.embedding_provider == "openai" and settings.openai_api_key)
     ):
-        console.print("  Embedding chunks…")
+        # Embed each content hash not already stored once; copy the vector to every chunk.
+        todo = {c.content_hash: c.content for c in all_chunks if c.embedding is None}
+        hashes, texts = list(todo), list(todo.values())
+        console.print(
+            f"  Embedding {len(texts)} new chunks (reusing {len(all_chunks) - len(texts)})…"
+        )
         embedder = _get_embedder()
-        texts = [c.content for c in all_chunks]
+        new_vectors: dict[str, list[float]] = {}
 
         with Progress(
             SpinnerColumn(),
@@ -315,11 +320,13 @@ async def _index_async(
                     progress.stop()
                     console.print(f"  [red]✗ {e}[/red]")
                     raise typer.Exit(1) from e
-                for j, emb in enumerate(embeddings):
-                    all_chunks[i + j].embedding = emb
+                new_vectors.update(zip(hashes[i : i + batch_size], embeddings, strict=True))
                 progress.advance(embed_task, len(batch))
 
-        console.print(f"  [green]✓[/green] Embedded {len(all_chunks)} chunks")
+        for chunk in all_chunks:
+            if chunk.embedding is None:
+                chunk.embedding = new_vectors.get(chunk.content_hash)
+        console.print(f"  [green]✓[/green] Embedded {len(texts)} new chunks")
     elif skip_embeddings:
         console.print("  [dim]Skipping embeddings (--skip-embeddings)[/dim]")
     else:
