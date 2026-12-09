@@ -24,6 +24,7 @@ if sys.stderr.encoding.lower() != "utf-8":
 import pathspec
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.progress import (
     BarColumn,
     MofNCompleteColumn,
@@ -41,6 +42,7 @@ from contextcraft.embeddings.base import (
     BaseEmbedder,
     EmbeddingQuotaExhaustedError,
     embedding_fingerprint,
+    stale_embedding_warning,
 )
 from contextcraft.git.async_git import run_git
 from contextcraft.git.blame import get_chunk_blame, get_file_blame
@@ -550,6 +552,9 @@ async def _ask_async(
     console.print(
         f"\n[bold blue]ContextCraft[/bold blue] — Searching {repo_names} ({chunk_count} chunks)\n"
     )
+    if stale_warning := stale_embedding_warning(target_repos):
+        # soft_wrap: keep the `contextcraft index <path>` command copyable on one line.
+        console.print(f"[yellow]⚠ {escape(stale_warning)}[/yellow]\n", soft_wrap=True)
 
     # Embed the question
     if settings.embedding_provider == "openai" and not settings.openai_api_key:

@@ -7,8 +7,10 @@ codebase can swap providers via a single config change.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 
 from contextcraft.config import settings
+from contextcraft.models import Repository
 
 # Bump when the text sent for embedding changes (e.g. the Gemini task prefixes in
 # embeddings/gemini.py): every stored vector then gets re-embedded on the next index.
@@ -18,6 +20,19 @@ EMBEDDING_FORMAT_VERSION = 1
 def embedding_fingerprint() -> str:
     """Name the vector space new embeddings land in; stored per repo to detect stale vectors."""
     return f"{settings.embedding_provider}:{settings.embedding_model}:v{EMBEDDING_FORMAT_VERSION}"
+
+
+def stale_embedding_warning(repos: Iterable[Repository]) -> str | None:
+    """Name the repos whose stored vectors no longer match the current embedder, if any."""
+    current = embedding_fingerprint()
+    stale = [r for r in repos if r.embedding_fingerprint != current]
+    if not stale:
+        return None
+    return (
+        f"{', '.join(r.name for r in stale)}: indexed with a different embedding model or "
+        "format, so vector search is unreliable. Re-embed with: "
+        + "; ".join(f"contextcraft index {r.local_path}" for r in stale)
+    )
 
 
 class EmbeddingQuotaExhaustedError(RuntimeError):

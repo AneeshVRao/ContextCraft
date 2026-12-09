@@ -9,8 +9,10 @@ from uuid import uuid4
 
 import pytest
 import typer
+from rich.console import Console
 
 from contextcraft.cli import main as cli
+from contextcraft.embeddings.base import embedding_fingerprint
 from contextcraft.models import ChunkType, CodeChunk, Language, Repository, SearchResult
 
 
@@ -32,7 +34,12 @@ class _LLM:
 
 @pytest.fixture
 def embedder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Embedder:
-    repo = Repository(id=uuid4(), name="demo", local_path=str(tmp_path))
+    repo = Repository(
+        id=uuid4(),
+        name="demo",
+        local_path=str(tmp_path),
+        embedding_fingerprint=embedding_fingerprint(),
+    )
     chunk = CodeChunk(
         repo_id=repo.id,
         file_path="a.py",
@@ -103,3 +110,28 @@ def test_get_llm_passes_the_model_to_gemini(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(cli.settings, "gemini_api_key", "test")
     assert cli._get_llm("gemini-4-hydrogen").model == "gemini-4-hydrogen"  # type: ignore[attr-defined]
     assert cli._get_llm().model == cli.settings.gemini_chat_model  # type: ignore[attr-defined]
+
+
+def _recorded_console(monkeypatch: pytest.MonkeyPatch) -> Console:
+    out = Console(record=True, width=200)
+    monkeypatch.setattr(cli, "console", out)
+    return out
+
+
+async def test_ask_warns_when_the_repo_was_embedded_differently(
+    embedder: _Embedder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out = _recorded_console(monkeypatch)
+    monkeypatch.setattr(cli.settings, "embedding_model", "gemini-embedding-3")
+    await cli._ask_async("q", None, False, None, True, False)
+    text = out.export_text()
+    assert "demo: indexed with a different embedding model" in text
+    assert f"contextcraft index {tmp_path}" in text
+
+
+async def test_ask_is_quiet_when_the_fingerprint_matches(
+    embedder: _Embedder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = _recorded_console(monkeypatch)
+    await cli._ask_async("q", None, False, None, True, False)
+    assert "different embedding model" not in out.export_text()
