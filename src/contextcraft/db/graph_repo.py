@@ -71,32 +71,55 @@ async def get_dependencies(
     edge_types: tuple[str, ...] = ("imports", "inherits"),
     min_confidence: float = 0.7,
     limit: int = 10,
+    query_embedding: list[float] | None = None,
+    per_source: int = 2,
 ) -> list[asyncpg.Record]:
     """Fetch 1-hop dependency chunks in a single batched query.
 
     Returns raw rows from code_chunks — caller converts to CodeChunk.
-    Skips chunks already in chunk_ids. Caps at ``limit`` results.
+    Skips chunks already in chunk_ids. Each dependency is scored by cosine
+    distance to *query_embedding* (deps without an embedding rank last);
+    each source chunk contributes at most ``per_source`` deps, and the
+    ``limit`` closest overall are returned, best first.
 
     Cycle detection for graph expansion lives in ``graph.expander``
     (``visited`` set).  A recursive SQL CTE with ``NOT target = ANY(visited)``
     is available if multi-hop expansion is added later.
     """
     pool = await get_pool()
+    vec_str = "[" + ",".join(map(str, query_embedding)) + "]" if query_embedding else None
     rows = await pool.fetch(
         """
-        SELECT DISTINCT c.*
-        FROM code_chunks c
-        JOIN chunk_edges e ON c.id = e.target_chunk_id
-        WHERE e.source_chunk_id = ANY($1::uuid[])
-          AND e.edge_type = ANY($2::text[])
-          AND e.confidence >= $3
-          AND c.id != ALL($1::uuid[])
+        WITH candidates AS (
+            SELECT c.*,
+                   c.embedding <=> $5::vector AS dep_distance,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY e.source_chunk_id
+                       ORDER BY c.embedding <=> $5::vector NULLS LAST, c.id
+                   ) AS per_source_rank
+            FROM code_chunks c
+            JOIN chunk_edges e ON c.id = e.target_chunk_id
+            WHERE e.source_chunk_id = ANY($1::uuid[])
+              AND e.edge_type = ANY($2::text[])
+              AND e.confidence >= $3
+              AND c.id != ALL($1::uuid[])
+        ),
+        best AS (
+            SELECT DISTINCT ON (id) *
+            FROM candidates
+            WHERE per_source_rank <= $6
+            ORDER BY id, dep_distance NULLS LAST
+        )
+        SELECT * FROM best
+        ORDER BY dep_distance NULLS LAST, id
         LIMIT $4
         """,
         chunk_ids,
         list(edge_types),
         min_confidence,
         limit,
+        vec_str,
+        per_source,
     )
     return list(rows)
 

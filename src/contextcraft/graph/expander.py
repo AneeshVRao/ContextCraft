@@ -6,7 +6,8 @@ definitions that the retrieved code depends on.
 
 Design constraints (per user review):
 - Single batched SQL query (not N round-trips)
-- LIMIT 10 to prevent context window bloat from highly connected nodes
+- Ranked by similarity to the query, at most 2 deps per source chunk, LIMIT 10
+  overall, so one highly connected chunk can't fill the budget
 - Cycle guard via visited set (safe for future 2-hop expansion)
 - Filters by min_confidence to exclude uncertain edges
 """
@@ -29,6 +30,8 @@ async def expand_with_deps(
     min_confidence: float = 0.7,
     limit: int = 10,
     visited: set[UUID] | None = None,
+    query_embedding: list[float] | None = None,
+    per_source: int = 2,
 ) -> list[CodeChunk]:
     """Fetch 1-hop dependency chunks with cycle detection.
 
@@ -46,6 +49,10 @@ async def expand_with_deps(
     visited:
         Set of already-seen chunk IDs to prevent cycles.
         Automatically initialised from ``chunk_ids`` if None.
+    query_embedding:
+        The question's embedding; deps are ranked by cosine similarity to it.
+    per_source:
+        Maximum deps taken from any one source chunk.
 
     Returns
     -------
@@ -59,6 +66,8 @@ async def expand_with_deps(
         edge_types=edge_types,
         min_confidence=min_confidence,
         limit=limit,
+        query_embedding=query_embedding,
+        per_source=per_source,
     )
 
     # Convert rows and filter out anything already visited
