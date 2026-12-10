@@ -10,9 +10,9 @@
     "ground_truth": "The maximum number of tokens for a single chunk is 800 tokens, as defined by max_chunk_tokens in config.py."
   },
   {
-    "question": "How is the git blame cache implemented?",
+    "question": "How is git blame computed for each code chunk?",
     "expected_sources": ["src/contextcraft/git/blame.py"],
-    "ground_truth": "Git blame runs once per file rather than per chunk. It uses `git blame -p` (porcelain) and parses the output into a dictionary mapping line numbers to commit hashes."
+    "ground_truth": "There is no blame cache. `get_file_blame` runs `git blame --porcelain` once per file (not per chunk) and parses it into a dict mapping each line number to its author, commit hash and date. `get_chunk_blame` then takes the lines in the chunk's range and keeps the most recent one as the chunk's `last_author`, `last_commit` (first 12 characters) and `last_date`."
   },
   {
     "question": "Does the CLI support incremental indexing?",

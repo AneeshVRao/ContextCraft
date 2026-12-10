@@ -22,6 +22,10 @@ To evaluate with the Cohere reranker enabled:
 python eval/run_eval.py --rerank
 ```
 
+## Changes to the eval set
+
+- **Q3 reworded after the 2026-12-10 benchmark.** It asked "How is the git blame cache implemented?", but there is no cache: blame runs once per file and is sliced per chunk. Every answer correctly said so and the judge failed all 9 of them. It now asks "How is git blame computed for each code chunk?" with a ground truth that describes `get_file_blame` and `get_chunk_blame`. Q3 scores from before this change are not comparable with later runs.
+
 ## Adding Test Cases
 
 Open `test_cases.json` and add an object:
