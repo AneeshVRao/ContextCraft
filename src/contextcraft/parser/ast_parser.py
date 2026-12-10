@@ -198,6 +198,22 @@ def _extract_local_imports_python(node: Node, source_bytes: bytes) -> list[str]:
     return found
 
 
+def _chunk_imports(
+    node: Node, source_bytes: bytes, language: Language, file_imports: list[str]
+) -> list[str]:
+    """Return the import statements attached to the chunk for *node*.
+
+    How file imports are attached to code chunks: the parser first collects the
+    file's top-level import statements once (``_extract_imports_python``), then every
+    chunk of that file (function, class, module block) carries that full list in
+    ``CodeChunk.imports``. A Python function also gets the lazy imports inside its own
+    body. The graph resolver later turns these statements into import edges.
+    """
+    if language == Language.PYTHON and node.type in FUNCTION_NODE_TYPES[language]:
+        return file_imports + _extract_local_imports_python(node, source_bytes)
+    return file_imports
+
+
 def _find_parent_class(node: Node) -> str | None:
     """Walk up the tree to find the enclosing class name, if any."""
     current = node.parent
@@ -346,9 +362,7 @@ def _walk_node(
         start_line = node.start_point[0] + 1  # 1-indexed
         end_line = node.end_point[0] + 1
 
-        imports = file_imports
-        if language == Language.PYTHON:
-            imports = file_imports + _extract_local_imports_python(node, source_bytes)
+        imports = _chunk_imports(node, source_bytes, language, file_imports)
 
         chunks.append(
             CodeChunk(
@@ -391,7 +405,7 @@ def _walk_node(
                     start_line=first.start_point[0] + 1,
                     end_line=last.end_point[0] + 1,
                     language=language,
-                    imports=file_imports,
+                    imports=_chunk_imports(node, source_bytes, language, file_imports),
                 )
             )
 
