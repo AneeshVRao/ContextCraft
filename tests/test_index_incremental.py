@@ -145,3 +145,20 @@ async def test_incremental_after_model_change_re_embeds_unchanged_files_too(
     await _incremental(repo)
     assert len(texts) == 4  # helper, run, main, gone: every chunk, not just app.py's
     assert await _files(repo) == set(FILES)
+
+
+async def test_incremental_with_no_new_commits_after_model_change_re_embeds_all(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No changed files must not mean "up to date" when the vectors are stale."""
+    texts: list[str] = []
+
+    class _Recording:
+        async def embed(self, batch: list[str]) -> list[list[float]]:
+            texts.extend(batch)
+            return [[0.2] * 1536 for _ in batch]
+
+    monkeypatch.setattr(cli, "_get_embedder", lambda: _Recording())
+    monkeypatch.setattr(settings, "embedding_model", "gemini-embedding-3")
+    await _incremental(repo)
+    assert len(texts) == 4

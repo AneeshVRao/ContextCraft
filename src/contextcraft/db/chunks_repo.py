@@ -38,7 +38,8 @@ async def upsert_repository(
 ) -> Repository:
     """Insert or update a repository record.  Returns the ``Repository``.
 
-    Pass *conn* to run inside the caller's transaction.
+    Pass *conn* to run inside the caller's transaction. *embedding_fingerprint*
+    ``None`` keeps the stored fingerprint (it never erases one).
     """
     db = conn or await get_pool()
     lang_list = [lang.value for lang in (languages or [])]
@@ -52,7 +53,9 @@ async def upsert_repository(
             SET name            = EXCLUDED.name,
                 language        = EXCLUDED.language,
                 last_commit_hash = EXCLUDED.last_commit_hash,
-                embedding_fingerprint = EXCLUDED.embedding_fingerprint,
+                embedding_fingerprint = COALESCE(
+                    EXCLUDED.embedding_fingerprint, repositories.embedding_fingerprint
+                ),
                 last_indexed_at  = NOW()
         RETURNING *
         """,

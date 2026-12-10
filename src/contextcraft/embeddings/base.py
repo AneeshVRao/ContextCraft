@@ -8,9 +8,12 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 from contextcraft.config import settings
-from contextcraft.models import Repository
+
+if TYPE_CHECKING:
+    from contextcraft.models import Repository
 
 # Bump when the text sent for embedding changes (e.g. the Gemini task prefixes in
 # embeddings/gemini.py): every stored vector then gets re-embedded on the next index.
@@ -28,9 +31,20 @@ def stale_embedding_warning(repos: Iterable[Repository]) -> str | None:
     stale = [r for r in repos if r.embedding_fingerprint != current]
     if not stale:
         return None
+    changed = [r.name for r in stale if r.embedding_fingerprint is not None]
+    # NULL: never embedded (only --skip-embeddings) or indexed before fingerprints existed.
+    unknown = [r.name for r in stale if r.embedding_fingerprint is None]
+    reasons = [
+        f"{', '.join(names)}: {reason}"
+        for names, reason in (
+            (changed, "indexed with a different embedding model or format"),
+            (unknown, "has no vectors from the current embedding model"),
+        )
+        if names
+    ]
     return (
-        f"{', '.join(r.name for r in stale)}: indexed with a different embedding model or "
-        "format, so vector search is unreliable. Re-embed with: "
+        "; ".join(reasons)
+        + ", so vector search is unreliable. Re-embed with: "
         # Quote paths with spaces so the command pastes into PowerShell or bash.
         + "; ".join(
             f'contextcraft index "{r.local_path}"'

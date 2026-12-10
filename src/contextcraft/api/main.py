@@ -281,7 +281,11 @@ async def ask_question(
     )
 
     if not results:
-        raise HTTPException(status_code=404, detail="No relevant code found")
+        stale = stale_embedding_warning(target_repos)
+        raise HTTPException(
+            status_code=404,
+            detail="No relevant code found" + (f". {stale}" if stale else ""),
+        )
 
     rerank_warning: str | None = None
     if use_reranker:
