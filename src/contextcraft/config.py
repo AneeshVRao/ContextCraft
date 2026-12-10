@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     # --- Search & Reranking ----------------------------------------------
     search_top_k: int = 10
     max_context_tokens: int = 20_000
+    # RRF score multiplier for chunks from test files (1.0 = no penalty).
+    test_chunk_penalty: float = Field(default=0.5, ge=0.0, le=1.0)
 
     rerank_enabled: bool = True
     cohere_api_key: str = ""

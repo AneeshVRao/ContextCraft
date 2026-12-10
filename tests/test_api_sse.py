@@ -70,6 +70,7 @@ def stubbed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> CodeChunk:
     monkeypatch.setattr(api.settings, "gemini_api_key", "test")
     monkeypatch.setattr(api.settings, "llm_provider", "gemini")
     monkeypatch.setattr(api.settings, "rerank_enabled", False)
+    api.limiter.reset()  # /ask allows 10/minute; each test starts with a fresh budget
     return chunk
 
 
@@ -238,3 +239,18 @@ async def test_ask_warns_when_the_repo_was_embedded_differently(
     assert [e["type"] for e in events] == ["warning", "token", "token", "sources", "done"]
     assert events[0]["content"].startswith("demo: indexed with a different embedding model")
     assert f"contextcraft index {tmp_path}" in events[0]["content"]
+
+
+async def test_ask_include_tests_reaches_search(
+    stubbed: CodeChunk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[Any] = []
+
+    async def hybrid_search(**kw: Any) -> list[SearchResult]:
+        seen.append(kw.get("include_tests"))
+        return [SearchResult(chunk=stubbed, score=0.5, rank=1)]
+
+    monkeypatch.setattr(api, "hybrid_search", hybrid_search)
+    await _ask(include_tests=True)
+    await _ask()
+    assert seen == [True, False]

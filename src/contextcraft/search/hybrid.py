@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from uuid import UUID
 
+from contextcraft.config import settings
 from contextcraft.db.chunks_repo import _row_to_chunk
 from contextcraft.db.connection import get_pool
 from contextcraft.models import SearchResult
@@ -26,8 +27,12 @@ async def _search_one_repo(
     query_text: str,
     repo_id: UUID,
     top_k: int = 10,
+    test_penalty: float = 1.0,
 ) -> list[SearchResult]:
-    """Execute the full RRF query in a single SQL statement for one repo."""
+    """Execute the full RRF query in a single SQL statement for one repo.
+
+    Test-file chunks (``is_test``) get their RRF score multiplied by *test_penalty*.
+    """
     pool = await get_pool()
     vec_str = "[" + ",".join(str(v) for v in query_embedding) + "]"
 
@@ -65,17 +70,22 @@ async def _search_one_repo(
                    + COALESCE(1.0 / (60 + b.rank), 0) AS rrf_score
             FROM vector_results v
             FULL OUTER JOIN bm25_results b ON v.id = b.id
+        ),
+        weighted AS (
+            SELECT cc.*,
+                   r.rrf_score * CASE WHEN cc.is_test THEN $5::float8 ELSE 1 END AS score
+            FROM rrf r
+            JOIN code_chunks cc ON cc.id = r.id
         )
-        SELECT cc.*, r.rrf_score
-        FROM rrf r
-        JOIN code_chunks cc ON cc.id = r.id
-        ORDER BY r.rrf_score DESC, cc.id ASC
+        SELECT * FROM weighted
+        ORDER BY score DESC, id ASC
         LIMIT $4
         """,
         vec_str,
         repo_id,
         query_text,
         top_k,
+        test_penalty,
     )
 
     results: list[SearchResult] = []
@@ -84,7 +94,7 @@ async def _search_one_repo(
         results.append(
             SearchResult(
                 chunk=chunk,
-                score=float(row["rrf_score"]),
+                score=float(row["score"]),
                 rank=rank_idx,
             )
         )
@@ -96,6 +106,7 @@ async def hybrid_search(
     query_text: str,
     repo_ids: list[UUID],
     top_k: int = 10,
+    include_tests: bool = False,
 ) -> list[SearchResult]:
     """Run hybrid vector + BM25 search with per-repo RRF fusion.
 
@@ -112,6 +123,9 @@ async def hybrid_search(
         List of repositories to search across.
     top_k:
         Number of final results to return.
+    include_tests:
+        Rank test-file chunks like any other instead of applying
+        ``settings.test_chunk_penalty``.
 
     Returns
     -------
@@ -129,6 +143,7 @@ async def hybrid_search(
             query_text=query_text,
             repo_id=repo_id,
             top_k=top_k,  # fetch full top_k per repo so we have enough candidates
+            test_penalty=1.0 if include_tests else settings.test_chunk_penalty,
         )
         all_results.extend(repo_results)
 

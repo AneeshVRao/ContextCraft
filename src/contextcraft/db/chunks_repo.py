@@ -131,6 +131,7 @@ async def insert_chunks(chunks: list[CodeChunk], conn: asyncpg.Connection | None
             chunk.imports,
             chunk.language.value,
             chunk.indexed_at,
+            chunk.is_test,
         )
         for chunk in chunks
     ]
@@ -141,8 +142,8 @@ async def insert_chunks(chunks: list[CodeChunk], conn: asyncpg.Connection | None
             INSERT INTO code_chunks
                 (id, repo_id, file_path, chunk_type, name, parent_name,
                  content, start_line, end_line, embedding, content_hash,
-                 git_blame, commit_history, imports, language, indexed_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+                 git_blame, commit_history, imports, language, indexed_at, is_test)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
             ON CONFLICT (id) DO NOTHING
             """,
         records,

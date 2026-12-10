@@ -94,6 +94,7 @@ class AskRequest(BaseModel):
     top_k: int = 10
     expand_deps: bool = False
     model: GeminiChatModel | None = None  # Gemini provider only
+    include_tests: bool = False  # True: don't down-weight test-file chunks
 
 
 class RepoResponse(BaseModel):
@@ -259,6 +260,7 @@ async def ask_question(request: Request, body: AskRequest) -> EventSourceRespons
         query_text=question,
         repo_ids=target_repo_ids,
         top_k=fetch_k,
+        include_tests=body.include_tests,
     )
 
     if not results:

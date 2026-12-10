@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from enum import Enum
 from uuid import UUID, uuid4
@@ -56,6 +57,18 @@ LANGUAGE_GRAMMAR_MAP: dict[Language, str] = {
     Language.TYPESCRIPT: "typescript",
     Language.GO: "go",
 }
+
+# Test files: a tests/test/__tests__ directory, test_*.py, *_test.py|go, *.test|spec.js|ts(x),
+# conftest.py. Their chunks are down-weighted in hybrid search (settings.test_chunk_penalty).
+_TEST_PATH = re.compile(
+    r"(^|/)(tests?|__tests__)/|(^|/)(test_[^/]*\.py|conftest\.py)$"
+    r"|_test\.(py|go)$|\.(test|spec)\.[jt]sx?$"
+)
+
+
+def is_test_path(path: str) -> bool:
+    """Whether *path* (relative, ``/`` or ``\\`` separated) is a test file."""
+    return _TEST_PATH.search(path.replace("\\", "/")) is not None
 
 
 class LineBlame(BaseModel):
@@ -108,6 +121,12 @@ class CodeChunk(BaseModel):
     def content_hash(self) -> str:
         """SHA-256 hash of the raw content — used for incremental re-index."""
         return hashlib.sha256(self.content.encode()).hexdigest()
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def is_test(self) -> bool:
+        """Chunk comes from a test file; stored in ``code_chunks.is_test`` at index time."""
+        return is_test_path(self.file_path)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

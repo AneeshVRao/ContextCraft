@@ -15,7 +15,7 @@ from contextcraft.config import settings
 from contextcraft.db import chunks_repo
 from contextcraft.db.connection import close_pool, run_migrations
 from contextcraft.models import ChunkType, CodeChunk, Language, Repository
-from contextcraft.search.hybrid import _search_one_repo
+from contextcraft.search.hybrid import _search_one_repo, hybrid_search
 
 
 @pytest.fixture
@@ -73,3 +73,20 @@ def test_bm25_cte_orders_before_limit() -> None:
     bm25 = sql[sql.index("bm25_results AS") : sql.index("rrf AS")]
     tail = bm25[bm25.index("WHERE") :]
     assert "ORDER BY rank" in tail and tail.index("ORDER BY rank") < tail.index("LIMIT 60")
+
+
+async def test_source_chunk_outranks_an_equally_matching_test_chunk(repo: Repository) -> None:
+    vec = [1.0] + [0.0] * 1535
+    content = "def tokenizer_limit(): return tokenizer"
+    source = _chunk(repo, 1, content).model_copy(update={"file_path": "src/m.py", "embedding": vec})
+    test = _chunk(repo, 2, content).model_copy(
+        update={"file_path": "tests/test_m.py", "embedding": vec}
+    )
+    await chunks_repo.insert_chunks([test, source])
+
+    penalised = await hybrid_search(vec, "tokenizer", [repo.id], top_k=2)
+    assert [r.chunk.file_path for r in penalised] == ["src/m.py", "tests/test_m.py"]
+    assert 0.45 < penalised[1].score / penalised[0].score < 0.55  # default factor 0.5
+
+    unpenalised = await hybrid_search(vec, "tokenizer", [repo.id], top_k=2, include_tests=True)
+    assert unpenalised[1].score / unpenalised[0].score > 0.95

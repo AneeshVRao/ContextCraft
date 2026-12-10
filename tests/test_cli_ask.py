@@ -146,3 +146,18 @@ def test_stale_warning_quotes_paths_with_spaces() -> None:
     warning = stale_embedding_warning([spaced, plain]) or ""
     assert r'contextcraft index "C:\My Projects\r"' in warning
     assert r"contextcraft index C:\src\p" in warning
+
+
+async def test_ask_include_tests_reaches_search(
+    embedder: _Embedder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[Any] = []
+
+    async def hybrid_search(**kw: Any) -> list[SearchResult]:
+        seen.append(kw.get("include_tests"))
+        return []
+
+    monkeypatch.setattr(cli, "hybrid_search", hybrid_search)
+    await cli._ask_async("q", None, False, None, True, False, include_tests=True)
+    await cli._ask_async("q", None, False, None, True, False)
+    assert seen == [True, False]
