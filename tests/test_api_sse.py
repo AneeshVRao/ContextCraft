@@ -358,3 +358,16 @@ async def test_test_chunks_stay_down_weighted_after_reranking(
         if line.startswith("data:") and '"sources"' in line
     )
     assert sources[0]["file_path"] == first
+
+
+@pytest.mark.parametrize("default", ["models/gemini-4-hydrogen", "gemini-4-hydrogen-preview"])
+async def test_ask_hydrogen_default_variants_need_the_api_token(
+    stubbed: CodeChunk, monkeypatch: pytest.MonkeyPatch, default: str
+) -> None:
+    monkeypatch.setattr(gemini_llm, "GeminiLLM", _RecordingLLM)
+    monkeypatch.setattr(api.settings, "api_token", "")
+    monkeypatch.setattr(api.settings, "gemini_chat_model", default)
+    _RecordingLLM.models.clear()
+    assert (await _ask()).status_code == 403
+    assert (await _ask(model="gemini-3.5-flash-lite")).status_code == 200
+    assert _RecordingLLM.models == ["gemini-3.5-flash-lite"]
