@@ -44,7 +44,8 @@ the May 2026 numbers below.
 ² One outlier: question 1 of run 1 took 7.97 s. It is the first Cohere call of the
 process (the warm-up never calls Cohere), so it most likely pays connection setup.
 
-Retrieval was deterministic: every configuration returned the same top 10 in all 3 runs.
+Retrieval was deterministic: every configuration returned the same top 10 in all 3 runs
+(ties aside, e.g. RRF Q10 positions 4–5 swapped).
 All the faithfulness spread comes from the answer and judge LLM.
 
 ### Compared with May 2026
@@ -128,6 +129,10 @@ RRF alone has the best faithfulness at about 1.6 s lower P50.
 ---
 
 ## Reproducing
+
+These numbers are for commit `82ea2de`. Later commits change some chunks (field-group
+indentation) and reword Q3, so a run on a later commit will differ; check out `82ea2de`
+to reproduce them exactly.
 
 ```bash
 cp .env.example .env    # set CONTEXTCRAFT_GEMINI_API_KEY and CONTEXTCRAFT_COHERE_API_KEY
