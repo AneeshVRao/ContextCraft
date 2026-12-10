@@ -21,7 +21,7 @@ from contextcraft.cli.main import _get_embedder, _get_llm
 from contextcraft.config import settings
 from contextcraft.db import chunks_repo
 from contextcraft.db.connection import close_pool, run_migrations
-from contextcraft.search.hybrid import hybrid_search
+from contextcraft.search.hybrid import down_weight_tests, hybrid_search
 
 logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger(__name__)
@@ -125,6 +125,7 @@ async def run_evaluation(
 
                 reranker = CohereReranker()
                 chunks = await reranker.rerank(question, chunks, settings.search_top_k)
+                chunks = down_weight_tests(chunks)  # as ask does after reranking
 
             if use_deps:
                 from contextcraft.graph.expander import expand_with_deps

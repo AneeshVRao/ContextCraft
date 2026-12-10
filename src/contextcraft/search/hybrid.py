@@ -101,6 +101,22 @@ async def _search_one_repo(
     return results
 
 
+def down_weight_tests(
+    results: list[SearchResult], include_tests: bool = False
+) -> list[SearchResult]:
+    """Re-apply the test-file penalty to scores from another ranker (the Cohere reranker
+    re-sorts by its own relevance score, which would undo the RRF penalty)."""
+    if include_tests:
+        return results
+    for sr in results:
+        if sr.chunk.is_test:
+            sr.score *= settings.test_chunk_penalty
+    results.sort(key=lambda sr: sr.score, reverse=True)
+    for i, sr in enumerate(results, start=1):
+        sr.rank = i
+    return results
+
+
 async def hybrid_search(
     query_embedding: list[float],
     query_text: str,

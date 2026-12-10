@@ -299,3 +299,35 @@ async def test_no_results_404_still_carries_the_stale_warning(
     detail = resp.json()["detail"]
     assert detail.startswith("No relevant code found")
     assert "contextcraft index" in detail
+
+
+def _reranked_pair(stubbed: CodeChunk) -> tuple[SearchResult, SearchResult]:
+    test = stubbed.model_copy(update={"file_path": "tests/test_a.py", "name": "test_f"})
+    return SearchResult(chunk=test, score=0.9, rank=1), SearchResult(
+        chunk=stubbed, score=0.8, rank=2
+    )
+
+
+@pytest.mark.parametrize(
+    ("include_tests", "first"), [(False, "pkg/a.py"), (True, "tests/test_a.py")]
+)
+async def test_test_chunks_stay_down_weighted_after_reranking(
+    stubbed: CodeChunk, monkeypatch: pytest.MonkeyPatch, include_tests: bool, first: str
+) -> None:
+    """The reranker re-sorts by its own score: the penalty must survive it."""
+    test, source = _reranked_pair(stubbed)
+
+    class _Reranker:
+        async def rerank(self, query: str, results: list[SearchResult], top_n: int) -> Any:
+            return [test.model_copy(deep=True), source.model_copy(deep=True)]
+
+    monkeypatch.setattr(api, "CohereReranker", _Reranker)
+    monkeypatch.setattr(api.settings, "rerank_enabled", True)
+    monkeypatch.setattr(api.settings, "cohere_api_key", "test")
+    resp = await _ask(include_tests=include_tests)
+    sources = next(
+        json.loads(line[len("data:") :])["sources"]
+        for line in resp.text.splitlines()
+        if line.startswith("data:") and '"sources"' in line
+    )
+    assert sources[0]["file_path"] == first
