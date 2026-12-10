@@ -194,3 +194,42 @@ async def test_skip_embeddings_after_model_change_keeps_vectors_and_old_fingerpr
     await _index(repo, monkeypatch, skip_embeddings=True)
     assert await _has_embedding(repo) == {"helper": True, "run": True}
     assert await _stored_fingerprint(repo) == before
+
+
+async def test_null_fingerprint_index_says_no_embeddings_were_recorded(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rich.console import Console
+
+    await _index(repo, monkeypatch, skip_embeddings=True)  # never embedded: NULL fingerprint
+    out = Console(record=True, width=200)
+    monkeypatch.setattr(cli, "console", out)
+    await _index(repo, monkeypatch)
+    text = out.export_text()
+    assert "No embeddings recorded for the current model" in text
+    assert "changed since the last index" not in text
+
+
+async def test_upsert_without_a_fingerprint_keeps_the_stored_one(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _index(repo, monkeypatch)
+    before = await _stored_fingerprint(repo)
+    await chunks_repo.upsert_repository(name="x", local_path=str(repo))
+    assert before is not None and await _stored_fingerprint(repo) == before
+
+
+async def test_hnsw_index_is_built_only_when_this_run_embeds(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Gemini key with the OpenAI provider embeds nothing, so no vector index either."""
+    built: list[bool] = []
+
+    async def create_hnsw_index() -> None:
+        built.append(True)
+
+    monkeypatch.setattr(chunks_repo, "create_hnsw_index", create_hnsw_index)
+    monkeypatch.setattr(settings, "embedding_provider", "openai")
+    monkeypatch.setattr(settings, "openai_api_key", "")
+    await _index(repo, monkeypatch)
+    assert built == []

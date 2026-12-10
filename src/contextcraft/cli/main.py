@@ -260,7 +260,10 @@ async def _index_async(
     stale = will_embed and repo is not None and repo.embedding_fingerprint != fingerprint
     if stale:
         console.print(
-            "  [yellow]Embedding model or text format changed since the last index — "
+            "  [yellow]No embeddings recorded for the current model — embedding all chunks "
+            "(full index)[/yellow]"
+            if repo is not None and repo.embedding_fingerprint is None
+            else "  [yellow]Embedding model or text format changed since the last index — "
             "re-embedding all chunks (full index)[/yellow]"
         )
         re_embed = True
@@ -421,9 +424,7 @@ async def _index_async(
             last_commit_hash=head_commit,
             conn=conn,
             # Without embedding, the stored vectors (and so their fingerprint) are kept.
-            embedding_fingerprint=fingerprint
-            if will_embed
-            else (repo.embedding_fingerprint if repo else None),
+            embedding_fingerprint=fingerprint if will_embed else None,
         )
         repo_id = repo_record.id
         for chunk in all_chunks:
@@ -436,7 +437,7 @@ async def _index_async(
         count = await chunks_repo.update_chunk_count(repo_id, conn=conn)
 
     # --- Create HNSW index (Pitfall 3: after bulk insert) ---
-    if not skip_embeddings and (settings.gemini_api_key or settings.openai_api_key):
+    if will_embed:
         try:
             await chunks_repo.create_hnsw_index()
             console.print("  [green]✓[/green] HNSW vector index created")

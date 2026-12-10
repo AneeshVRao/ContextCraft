@@ -284,3 +284,18 @@ async def test_ask_include_tests_reaches_search(
     await _ask(include_tests=True)
     await _ask()
     assert seen == [True, False]
+
+
+async def test_no_results_404_still_carries_the_stale_warning(
+    stubbed: CodeChunk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def hybrid_search(**_: Any) -> list[SearchResult]:
+        return []
+
+    monkeypatch.setattr(api, "hybrid_search", hybrid_search)
+    monkeypatch.setattr(api.settings, "embedding_model", "gemini-embedding-3")
+    resp = await _ask()
+    assert resp.status_code == 404
+    detail = resp.json()["detail"]
+    assert detail.startswith("No relevant code found")
+    assert "contextcraft index" in detail

@@ -161,3 +161,13 @@ async def test_ask_include_tests_reaches_search(
     await cli._ask_async("q", None, False, None, True, False, include_tests=True)
     await cli._ask_async("q", None, False, None, True, False)
     assert seen == [True, False]
+
+
+def test_stale_warning_for_a_repo_without_recorded_vectors() -> None:
+    """A NULL fingerprint (never embedded, or indexed before fingerprints) isn't a model change."""
+    from contextcraft.embeddings.base import stale_embedding_warning
+
+    warning = stale_embedding_warning([Repository(name="r", local_path="/r")]) or ""
+    assert "r: has no vectors from the current embedding model" in warning
+    assert "different embedding model" not in warning
+    assert "contextcraft index /r" in warning
