@@ -127,6 +127,66 @@ def _top_level_assignment_blocks_python(root_node: Node) -> list[list[Node]]:
     return blocks
 
 
+# A class body with at least this many field assignments, outnumbering its other
+# statements, is chunked per field group (e.g. config.Settings) instead of whole.
+FIELD_CLASS_MIN_FIELDS = 8
+
+
+def _is_field(stmt: Node) -> bool:
+    return stmt.type == "expression_statement" and any(
+        c.type == "assignment" for c in stmt.children
+    )
+
+
+def _field_groups_python(class_node: Node) -> list[list[Node]] | None:
+    """Field groups of a field-heavy class body, or ``None`` to keep the class whole.
+
+    A group is a run of field assignments. A comment after a blank line starts a new
+    group (``# --- Database ---``); other comments stay in their group; a method ends it.
+    """
+    body = class_node.child_by_field_name("body")
+    if body is None:
+        return None
+    stmts = body.children
+    fields = sum(1 for s in stmts if _is_field(s))
+    others = sum(
+        1
+        for i, s in enumerate(stmts)
+        if s.type != "comment"
+        and not _is_field(s)
+        and not (i == 0 and s.type == "expression_statement")  # docstring
+    )
+    if fields < FIELD_CLASS_MIN_FIELDS or fields <= others:
+        return None
+
+    groups: list[list[Node]] = [[]]
+    prev: Node | None = None
+    for stmt in stmts:
+        if stmt.type == "comment":
+            after_blank = prev is not None and stmt.start_point[0] > prev.end_point[0] + 1
+            if after_blank and any(_is_field(n) for n in groups[-1]):
+                groups.append([])
+            groups[-1].append(stmt)
+        elif _is_field(stmt):
+            groups[-1].append(stmt)
+        elif groups[-1]:
+            groups.append([])  # a method (or other statement) ends the group
+        prev = stmt
+    result = []
+    for group in groups:
+        while group and group[-1].type == "comment":  # a comment before a method
+            group.pop()
+        if any(_is_field(n) for n in group):
+            result.append(group)
+    return result if len(result) > 1 else None
+
+
+def _first_field_name(group: list[Node]) -> str:
+    field = next(n for n in group if _is_field(n))
+    left = next(c for c in field.children if c.type == "assignment").child_by_field_name("left")
+    return left.text.decode("utf-8") if left is not None else "fields"
+
+
 def _extract_local_imports_python(node: Node, source_bytes: bytes) -> list[str]:
     """Import statements anywhere inside *node* (lazy imports in a function body)."""
     found: list[str] = []
@@ -309,23 +369,31 @@ def _walk_node(
 
     if node.type in class_types:
         name = _node_name(node, language)
-        content = _node_text(node, source_bytes)
-        start_line = node.start_point[0] + 1
-        end_line = node.end_point[0] + 1
-
-        # Emit the class as a whole chunk
-        chunks.append(
-            CodeChunk(
-                file_path=rel_path,
-                chunk_type=ChunkType.CLASS,
-                name=name,
-                content=content,
-                start_line=start_line,
-                end_line=end_line,
-                language=language,
-                imports=file_imports,
+        groups = _field_groups_python(node) if language == Language.PYTHON else None
+        if groups:
+            # Header (class line, docstring, first group) keeps the class name, so imports
+            # and inheritance resolve to it; each later group is named by its first field.
+            spans = [(node, groups[0][-1], name, None)] + [
+                (g[0], g[-1], _first_field_name(g), name) for g in groups[1:]
+            ]
+        else:
+            spans = [(node, node, name, None)]
+        for first, last, chunk_name, parent in spans:
+            chunks.append(
+                CodeChunk(
+                    file_path=rel_path,
+                    chunk_type=ChunkType.CLASS,
+                    name=chunk_name,
+                    parent_name=parent,
+                    content=source_bytes[first.start_byte : last.end_byte].decode(
+                        "utf-8", errors="replace"
+                    ),
+                    start_line=first.start_point[0] + 1,
+                    end_line=last.end_point[0] + 1,
+                    language=language,
+                    imports=file_imports,
+                )
             )
-        )
 
         # Also recurse into the class body to emit individual methods
         for child in node.children:
