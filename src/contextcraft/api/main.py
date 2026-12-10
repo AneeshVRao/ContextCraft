@@ -220,9 +220,10 @@ async def ask_question(
         raise HTTPException(status_code=400, detail="Question must not be empty")
     if body.model and settings.llm_provider != "gemini":
         raise HTTPException(status_code=400, detail="model applies only to the Gemini LLM provider")
-    # The server default counts too: a hydrogen default must not bypass the token.
-    if settings.llm_provider == "gemini" and (body.model or settings.gemini_chat_model) == (
-        HYDROGEN_MODEL
+    # The server default counts too, in any spelling (models/…, …-preview): a hydrogen
+    # default must not bypass the token.
+    if settings.llm_provider == "gemini" and HYDROGEN_MODEL in (
+        body.model or settings.gemini_chat_model
     ):
         if not settings.api_token:
             raise HTTPException(
