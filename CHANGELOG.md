@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-10
+
 ### Added
 - **Cost guard for `gemini-4-hydrogen`** — `POST /ask` with `model: gemini-4-hydrogen` needs `Authorization: Bearer <CONTEXTCRAFT_API_TOKEN>` (401 otherwise) and is refused with 403 when no token is set. The default model and the CLI are unchanged.
 - **Field-group chunks** — a Python class whose body is mostly field assignments (8 or more, outnumbering its other statements, such as `Settings` in `config.py`) is indexed as a header chunk (class line, docstring, first fields) plus one chunk per comment-separated group of fields, so a question about one setting retrieves that group instead of the whole class.
