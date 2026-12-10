@@ -15,38 +15,49 @@ ContextCraft turns any codebase into a searchable knowledge base that understand
 code structure — not just text.
 
 1. **Parses** source with [tree-sitter](https://tree-sitter.github.io/) — functions,
-   classes, and modules as semantic chunks, never mid-function splits.
-2. **Builds a dependency graph** — resolves Python imports and class inheritance into
-   `chunk_edges` for context expansion across file boundaries.
+   classes, and modules as semantic chunks, never mid-function splits. Field-heavy Python
+   classes (like a settings class) are split into one chunk per group of fields.
+2. **Builds a dependency graph** — usage-checked Python import edges (a chunk links only
+   to the definitions it actually uses, on any `src/` or flat layout, following
+   `__init__.py` re-exports) plus class inheritance, stored in `chunk_edges`.
 3. **Enriches** every chunk with `git blame` author metadata and per-file commit history.
 4. **Embeds** chunks (default: Gemini `gemini-embedding-2`, 1536 dimensions, with Google's
    code-retrieval task instruction on questions) and stores vectors in
    PostgreSQL + [pgvector](https://github.com/pgvector/pgvector) with an HNSW index.
-5. **Searches** with hybrid Reciprocal Rank Fusion — vector cosine similarity and
+   Vectors are reused by content hash, and a repo is re-embedded automatically when the
+   embedding model or text format changes.
+5. **Indexes atomically** — parsing, embedding and edge resolution finish before one
+   transaction replaces the old index, so a failure (such as a used-up embedding quota)
+   leaves the previous index untouched.
+6. **Searches** with hybrid Reciprocal Rank Fusion — vector cosine similarity and
    PostgreSQL full-text search merged without raw score normalization.
    Supports simultaneous **multi-repo** queries with per-repo RRF normalization
-   to prevent large codebases from drowning out smaller ones.
-6. **Reranks** with [Cohere](https://cohere.com/) `rerank-v5.0-pro` when an
+   to prevent large codebases from drowning out smaller ones. Chunks from test files are
+   down-weighted so they don't crowd source code out of the context.
+7. **Reranks** with [Cohere](https://cohere.com/) `rerank-v5.0-pro` when an
    API key is configured — fetches 20 candidates, reranks to top 10.
-7. **Answers** via Gemini, OpenAI, Anthropic, or local **Ollama**, grounded in
-   retrieved code with file paths, line numbers, and git author context.
-8. **Streams** responses over SSE to both the CLI and the Next.js web UI.
+8. **Answers** via Gemini (default `gemini-3.5-flash-lite`), OpenAI, Anthropic, or local
+   **Ollama**, grounded in retrieved code with file paths, line numbers, and git author
+   context.
+9. **Streams** responses over SSE to both the CLI and the Next.js web UI.
 
 ---
 
-## Performance
+## Results
 
-Evaluated against ContextCraft's own codebase (v0.3.0), 10 hand-curated questions,
-3 iterations each. Full methodology and per-question breakdown: [BENCHMARK.md](BENCHMARK.md).
+Measured on ContextCraft's own codebase (545 chunks, 10 questions, 3 runs, default RRF
+configuration), May 2026 vs 2026-12-10:
 
-| Configuration | Source Hit Rate | Faithful Answers | P50 Latency |
-|---|---|---|---|
-| RRF only | **80.0%** | 73.3% | 3,876ms |
-| RRF + Reranker | 75.0% | 60.0% | 5,121ms |
-| RRF + Reranker + Deps | 75.0% | 53.3% | 4,993ms |
+| | Before | Now |
+|---|---|---|
+| Source hit rate | 80.0% | **95.0%** |
+| Faithful answers | 73.3% | **90.0%** |
+| Test-file chunks in the top 5 | 15 / 50 | **1 / 50** |
+| Embedding calls to re-index unchanged code | one per chunk | **0** |
 
-*Source Hit Rate: target file appeared in retrieved context (position-agnostic).
-Latency is retrieval only; LLM generation adds 2–15s depending on model.*
+Ten questions is a small set and faithfulness is judged by an LLM, so read these as
+direction, not precision. Models, latency, the rerank configurations and the limitations:
+[BENCHMARK.md](BENCHMARK.md).
 
 ---
 
@@ -81,7 +92,7 @@ pip install -e ".[dev]"
 | Git | Blame and history during index |
 | [Gemini API key](https://aistudio.google.com/app/apikey) | Default embeddings + LLM (free tier) |
 | [Cohere API key](https://dashboard.cohere.com/api-keys) | Optional — enables reranking |
-| Node.js 18+ | Web UI only |
+| Node.js 20.9+ | Web UI only (Next.js 16) |
 
 ### 1. Start the database
 
@@ -151,7 +162,10 @@ contextcraft index ./my-project --re-embed        # embed everything again, igno
 ```
 
 Re-indexing embeds only chunks whose content is not already embedded for the repo,
-so a re-index with no code changes makes no embedding requests.
+so a re-index with no code changes makes no embedding requests. When the embedding
+model or provider changes, the next index re-embeds the whole repo on its own (and
+`--incremental` becomes a full index). `--incremental` reads the git diff since the last
+index, so it also drops chunks of deleted and renamed files.
 
 ### `contextcraft ask "question"`
 
@@ -165,6 +179,8 @@ contextcraft ask "Caching layer" --repos repo-a,repo-b
 contextcraft ask "Database client setup" --with-deps   # expand 1-hop imports
 contextcraft ask "Quick lookup" --no-rerank            # skip Cohere, lower latency
 contextcraft ask "Tricky refactor" --model gemini-4-hydrogen  # stronger Gemini model for one question
+contextcraft ask "Where are the fixtures?" --include-tests     # don't down-weight test files
+contextcraft ask "Pool sizing" -k 5                            # retrieve 5 chunks (default 10)
 ```
 
 ### `contextcraft status`
@@ -180,7 +196,7 @@ Lists indexed repositories, languages, chunk counts, and last index time.
 | `GET` | `/health` | `{"status":"ok","version":"…"}` |
 | `GET` | `/repos` | List indexed repositories |
 | `POST` | `/index` | Start background indexing (needs a token or an allowed root, see below) |
-| `POST` | `/ask` | SSE stream: `token`, `sources`, `done` events |
+| `POST` | `/ask` | SSE stream of JSON events: `token`, `sources`, `warning`, `error`, `done` |
 
 `POST /ask` is rate-limited to **10 requests/minute per IP**.
 
@@ -202,7 +218,8 @@ All settings use the `CONTEXTCRAFT_` prefix. Full list in `.env.example`.
 |---|---|---|
 | `CONTEXTCRAFT_DATABASE_URL` | `postgresql://contextcraft:…@localhost:5432/contextcraft` | Postgres connection string |
 | `CONTEXTCRAFT_GEMINI_API_KEY` | — | Gemini embeddings + LLM (default provider) |
-| `CONTEXTCRAFT_GEMINI_CHAT_MODEL` | `gemini-3.5-flash-lite` | Gemini LLM model. One question can opt into `gemini-4-hydrogen` with `ask --model` or `"model"` on `POST /ask` (the API needs `Authorization: Bearer <CONTEXTCRAFT_API_TOKEN>` for it) |
+| `CONTEXTCRAFT_GEMINI_CHAT_MODEL` | `gemini-3.5-flash-lite` | Gemini LLM model. One question can opt into `gemini-4-hydrogen` with `ask --model` or `"model"` on `POST /ask`. The API needs `Authorization: Bearer <CONTEXTCRAFT_API_TOKEN>` whenever hydrogen would answer, including when it is set here as the default |
+| `CONTEXTCRAFT_ANTHROPIC_MODEL` | `claude-sonnet-5-5` | Anthropic LLM model |
 | `CONTEXTCRAFT_EMBEDDING_MODEL` | `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) | Leave unset to use the provider's default. After a change, the next `index` re-embeds every chunk (each repo stores which model made its vectors), and `ask` warns until it has |
 | `CONTEXTCRAFT_EMBEDDING_PROVIDER` | `gemini` | `gemini` or `openai` |
 | `CONTEXTCRAFT_LLM_PROVIDER` | `gemini` | `gemini`, `openai`, `anthropic`, `ollama` |
@@ -214,14 +231,15 @@ All settings use the `CONTEXTCRAFT_` prefix. Full list in `.env.example`.
 | `CONTEXTCRAFT_OLLAMA_MODEL` | `qwen2.5-coder:7b` | Ollama model for local inference |
 | `CONTEXTCRAFT_OLLAMA_ALLOW_REMOTE` | `false` | Allow non-localhost Ollama URLs |
 | `CONTEXTCRAFT_ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | CORS origins (comma-separated) |
-| `CONTEXTCRAFT_API_TOKEN` | — | Bearer token required by `POST /index` when set |
+| `CONTEXTCRAFT_API_TOKEN` | — | Bearer token for `POST /index` and for `gemini-4-hydrogen` on `POST /ask` |
 | `CONTEXTCRAFT_ALLOWED_INDEX_ROOTS` | — | Without a token, `POST /index` only accepts paths inside these roots (comma-separated) |
 | `CONTEXTCRAFT_SEARCH_TOP_K` | `10` | Chunks returned after search/rerank |
+| `CONTEXTCRAFT_TEST_CHUNK_PENALTY` | `0.5` | Score multiplier for chunks from test files (`1.0` turns it off) |
 | `CONTEXTCRAFT_API_PORT` | `8000` | API listen port |
 
 ### Alternative providers
 
-**OpenAI** (embeddings + LLM):
+**OpenAI** (embeddings + LLM; embeddings default to `text-embedding-3-small`):
 
 ```env
 CONTEXTCRAFT_EMBEDDING_PROVIDER=openai
@@ -285,8 +303,9 @@ Ollama is restricted to `localhost` by default. Set
   in multi-repo queries.
 - Git blame runs once per file (not per chunk) via async subprocess — blame metadata
   adds negligible indexing overhead.
-- Dependency expansion uses a single batched SQL query with a visited-set cycle guard
-  — safe on codebases with circular imports.
+- Dependency expansion (`--with-deps`) uses a single SQL query that ranks 1-hop
+  dependencies by similarity to the question, keeps at most 2 per retrieved chunk and
+  returns the top 10.
 
 ---
 
@@ -299,8 +318,10 @@ Ollama is restricted to `localhost` by default. Set
 | TypeScript | `.ts`, `.tsx` |
 | Go | `.go` |
 
-ContextCraft pins `tree-sitter<0.22.0` for compatibility with `tree-sitter-languages`.
-Additional languages can be added via the `LanguageAdapter` interface in
+`.tsx` files use the TSX grammar. Import edges are resolved for Python only; inheritance
+edges for Python classes. ContextCraft pins `tree-sitter<0.22.0` for compatibility with
+`tree-sitter-languages`. To add a language, extend `Language` and the extension and
+grammar maps in `src/contextcraft/models.py` and the node-type tables in
 `src/contextcraft/parser/ast_parser.py`.
 
 ---
@@ -321,13 +342,13 @@ and methodology: [BENCHMARK.md](BENCHMARK.md).
 
 ## Development
 
-CI requires all four checks to pass before merge:
+CI runs these on Python 3.11 and 3.12 (strict mypy settings come from `pyproject.toml`):
 
 ```bash
 ruff format --check src/ tests/
 ruff check src/ tests/
-mypy src/contextcraft/ --strict
-pytest tests/ -v --tb=short
+mypy src/contextcraft/ --ignore-missing-imports
+pytest -q    # DB-backed tests skip when Postgres is not running
 ```
 
 To auto-fix formatting and lint:
@@ -348,7 +369,7 @@ contextcraft/
 │   ├── api/main.py           # FastAPI + SSE + rate limiting
 │   ├── parser/ast_parser.py  # tree-sitter → CodeChunk
 │   ├── graph/                # Import resolver + 1-hop expander
-│   ├── embeddings/           # Gemini, OpenAI, Ollama embedders
+│   ├── embeddings/           # Gemini and OpenAI embedders
 │   ├── git/                  # Async blame + commit history
 │   ├── db/                   # asyncpg pool + SQL migrations
 │   ├── search/               # Vector, BM25, hybrid RRF
@@ -356,7 +377,7 @@ contextcraft/
 │   ├── llm/                  # Gemini, OpenAI, Anthropic, Ollama
 │   ├── security.py           # Path traversal + query sanitization
 │   └── startup.py            # API startup health checks
-├── web/                      # Next.js 14 UI (App Router + SSE)
+├── web/                      # Next.js 16 UI (App Router + SSE)
 ├── eval/                     # RAG evaluation harness + test cases
 ├── tests/                    # pytest unit tests
 ├── docker/
@@ -366,6 +387,7 @@ contextcraft/
 ├── pyproject.toml
 ├── BENCHMARK.md              # Measured retrieval quality and latency
 ├── CHANGELOG.md
+├── LICENSE
 └── .env.example
 ```
 

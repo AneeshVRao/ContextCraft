@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Docker hardening** — Multi-stage image runs as non-root `appuser`; `PORT` env respected in CMD.
 
 ### Changed
+- **Docs** — `BENCHMARK.md` holds the 2026-12-10 3-run results (545 chunks, current models, limitations); the README gains a Results section and matches the code again (model defaults, features, `ask` flags, Node.js 20.9+ for the Next.js 16 UI, CI commands). Eval question 3 now asks how git blame is computed per chunk, since the code has no blame cache.
 - **Import attachment** — the logic that attaches a file's imports (plus a Python function's lazy imports) to each chunk is its own documented function, `ast_parser._chunk_imports`, so questions about it retrieve a focused chunk.
 - **Default reranker** — `rerank-v5.0-pro` replaces `rerank-english-v3.0`; set `CONTEXTCRAFT_RERANK_MODEL=rerank-v5.0-fast` for lower latency. The Cohere `rerank` call is unchanged (Rerank 5 uses the same endpoint and request format).
 - **Default Gemini chat model** — `gemini-3.5-flash-lite` replaces `gemini-1.5-flash`.
