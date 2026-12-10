@@ -261,7 +261,8 @@ def resolve_inheritance(
     # Build a name → chunk_id mapping for classes
     class_name_map: dict[str, list[UUID]] = {}
     for c in all_chunks:
-        if c.chunk_type.value == "class":
+        # A class chunk with a parent is a field group (named by its first field), not a class.
+        if c.chunk_type.value == "class" and c.parent_name is None:
             class_name_map.setdefault(c.name, []).append(c.id)
 
     # Find class definitions in this chunk that inherit from known classes

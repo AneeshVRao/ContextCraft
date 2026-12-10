@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from contextcraft.graph.resolver import build_chunk_registry, resolve_all
+from contextcraft.graph.resolver import build_chunk_registry, resolve_all, resolve_inheritance
 from contextcraft.models import ChunkType, CodeChunk
 from contextcraft.parser.ast_parser import parse_file
 
@@ -56,7 +56,7 @@ def test_field_groups_split_at_comments_after_a_blank_line(tmp_path: Path) -> No
         ("api_host", "Settings", 17, 19),
     ]
     assert "# inline note stays with its group" in classes[1].content
-    assert classes[2].content.startswith("# --- Indexing ---")
+    assert classes[2].content.startswith("    # --- Indexing ---")
     # Methods are still their own chunks.
     assert [(c.name, c.parent_name) for c in chunks if c.chunk_type == ChunkType.FUNCTION] == [
         ("check", "Settings")
@@ -114,3 +114,25 @@ def test_same_line_comment_at_the_end_of_a_group_is_kept(tmp_path: Path) -> None
     text = SETTINGS.replace("db_timeout: int = 3", "db_timeout: int = 3  # seconds, keep low")
     groups = [c for c in _classes(_parse(tmp_path, "config.py", text)) if c.parent_name]
     assert groups[0].content.rstrip().endswith("db_timeout: int = 3  # seconds, keep low")
+
+
+def test_field_group_chunks_keep_their_first_line_indentation(tmp_path: Path) -> None:
+    classes = _classes(_parse(tmp_path, "config.py", SETTINGS))
+    assert classes[0].content.startswith("class Settings(Base):")
+    for group in classes[1:]:
+        assert group.content.startswith("    ")
+        assert all(line.startswith("    ") for line in group.content.splitlines())
+
+
+def test_field_group_names_are_not_inheritance_targets(tmp_path: Path) -> None:
+    chunks = _parse(tmp_path, "config.py", SETTINGS)
+    child = _parse(
+        tmp_path, "child.py", "class A(api_host):\n    pass\n\n\nclass B(Settings):\n    pass\n"
+    )
+    everything = chunks + child
+    registry = build_chunk_registry(everything)
+    header = next(c for c in chunks if c.name == "Settings")
+    targets = {
+        e.target_chunk_id for c in child for e in resolve_inheritance(c, registry, everything)
+    }
+    assert targets == {header.id}
