@@ -482,9 +482,14 @@ def ask(
         "-m",
         help=f"Gemini chat model for this question: {', '.join(get_args(GeminiChatModel))}",
     ),
+    include_tests: bool = typer.Option(
+        False, "--include-tests", help="Don't down-weight chunks from test files"
+    ),
 ) -> None:
     """Ask a question about an indexed codebase."""
-    asyncio.run(_ask_async(question, repos, all_repos, top_k, no_rerank, with_deps, model))
+    asyncio.run(
+        _ask_async(question, repos, all_repos, top_k, no_rerank, with_deps, model, include_tests)
+    )
 
 
 async def _ask_async(
@@ -495,6 +500,7 @@ async def _ask_async(
     no_rerank: bool,
     with_deps: bool,
     model: str | None = None,
+    include_tests: bool = False,
 ) -> None:
     if model is not None:
         if settings.llm_provider != "gemini":
@@ -584,6 +590,7 @@ async def _ask_async(
             query_text=question,
             repo_ids=target_repo_ids,
             top_k=fetch_k,
+            include_tests=include_tests,
         )
 
     if not results:

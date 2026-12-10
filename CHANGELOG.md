@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Test-file down-weighting** — chunks from test files (`tests/`, `test_*.py`, `*_test.go`, `*.test.ts`, `conftest.py`, …) are tagged at index time (`code_chunks.is_test`, migration `003`) and their RRF score is multiplied by `CONTEXTCRAFT_TEST_CHUNK_PENALTY` (default 0.5). `contextcraft ask --include-tests` and `include_tests` on `POST /ask` turn it off. Existing chunks are untagged until the next full `contextcraft index` (not `--incremental`).
 - **Stale-embedding warning on `ask`** — `contextcraft ask` and `POST /ask` (as a `warning` event) name any searched repository whose vectors came from a different embedding model or text format, with the `contextcraft index <path>` command that re-embeds it.
 - **Per-question Gemini model** — `contextcraft ask --model gemini-4-hydrogen` and a `model` field on `POST /ask` opt one question into `gemini-4-hydrogen`. Only `gemini-3.5-flash-lite` and `gemini-4-hydrogen` are accepted (CLI exits 1, API returns 422), and only with the Gemini LLM provider (API returns 400 otherwise).
 - **`POST /index` access control** — requires `Authorization: Bearer <CONTEXTCRAFT_API_TOKEN>` when the token is set; otherwise only paths inside `CONTEXTCRAFT_ALLOWED_INDEX_ROOTS` are accepted. With neither set, `/index` is refused.
