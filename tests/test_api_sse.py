@@ -240,6 +240,33 @@ async def test_ask_hydrogen_needs_the_api_token(
     assert _Embedder.queries == [] and _RecordingLLM.models == []  # refused before any cost
 
 
+@pytest.mark.parametrize(
+    ("token", "headers", "model", "status"),
+    [
+        ("", {}, None, 403),  # hydrogen as the server default is off without a token
+        ("s3cret", {}, None, 401),
+        ("s3cret", {"Authorization": "Bearer s3cret"}, None, 200),
+        ("", {}, "gemini-3.5-flash-lite", 200),  # opting out of the default needs no token
+    ],
+)
+async def test_ask_hydrogen_default_needs_the_api_token(
+    stubbed: CodeChunk,
+    monkeypatch: pytest.MonkeyPatch,
+    token: str,
+    headers: dict[str, str],
+    model: str | None,
+    status: int,
+) -> None:
+    monkeypatch.setattr(gemini_llm, "GeminiLLM", _RecordingLLM)
+    monkeypatch.setattr(api.settings, "api_token", token)
+    monkeypatch.setattr(api.settings, "gemini_chat_model", "gemini-4-hydrogen")
+    _Embedder.queries.clear()
+    resp = await _ask(headers=headers, model=model)
+    assert resp.status_code == status
+    if status != 200:
+        assert _Embedder.queries == []  # refused before any cost
+
+
 async def test_ask_model_outside_the_allowlist_is_422(stubbed: CodeChunk) -> None:
     assert (await _ask(model="gpt-4o")).status_code == 422
 
