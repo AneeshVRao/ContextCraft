@@ -398,15 +398,17 @@ def _walk_node(
         else:
             spans = [(node, node, name, None)]
         for first, last, chunk_name, parent in spans:
+            # A field group starts at its line start, so its first line keeps the indentation.
+            start = (
+                source_bytes.rfind(b"\n", 0, first.start_byte) + 1 if parent else first.start_byte
+            )
             chunks.append(
                 CodeChunk(
                     file_path=rel_path,
                     chunk_type=ChunkType.CLASS,
                     name=chunk_name,
                     parent_name=parent,
-                    content=source_bytes[first.start_byte : last.end_byte].decode(
-                        "utf-8", errors="replace"
-                    ),
+                    content=source_bytes[start : last.end_byte].decode("utf-8", errors="replace"),
                     start_line=first.start_point[0] + 1,
                     end_line=last.end_point[0] + 1,
                     language=language,

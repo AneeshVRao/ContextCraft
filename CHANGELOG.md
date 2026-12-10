@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.gitignore`** — Comprehensive stack coverage (Python, Next.js, Docker, eval outputs, IDE, Railway); `CLAUDE.md` kept local-only (not in public repo).
 
 ### Fixed
+- **Field-group chunks (PR #7 follow-ups)** — a group chunk's first line keeps its class-body indentation, and group chunks (named after their first field) are no longer inheritance targets, so `class A(api_host)` can't link to a `Settings` field group. The next index re-embeds only the changed group chunks.
 - **Test-file detection** — test paths are matched case-insensitively (`Tests/`, `Test_X.py`) and also cover `testdata/` directories and `.mjs`/`.cjs`/`.mts`/`.cts` test and spec files (`a.test.mjs`, `a.spec.cjs`). A full `contextcraft index` re-tags existing chunks.
 - **Hydrogen as the server default** — when `CONTEXTCRAFT_GEMINI_CHAT_MODEL=gemini-4-hydrogen`, `POST /ask` without a `model` now needs the API token too (403 with no token set, 401 without the header), so the cost guard can't be bypassed by omitting `model`.
 - **Embedding fingerprint follow-ups (PR #6)** — a repo with no recorded fingerprint (never embedded, or indexed before fingerprints) is described as having no vectors from the current model instead of a model change, both on `ask` and on `index`. `upsert_repository` without a fingerprint keeps the stored one. The HNSW index is built only when the run embeds. A `POST /ask` 404 ("No relevant code found") now includes the stale-embedding warning.
