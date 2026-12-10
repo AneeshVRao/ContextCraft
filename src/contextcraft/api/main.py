@@ -87,6 +87,9 @@ class IndexRequest(BaseModel):
     skip_git: bool = False
 
 
+HYDROGEN_MODEL = "gemini-4-hydrogen"  # the costly opt-in model: needs the API token
+
+
 class AskRequest(BaseModel):
     question: str = Field(..., max_length=500)
     repo_ids: list[str] | None = None
@@ -204,13 +207,27 @@ def _sse(event_type: str, **payload: Any) -> dict[str, str]:
 
 @app.post("/ask")
 @limiter.limit("10/minute")
-async def ask_question(request: Request, body: AskRequest) -> EventSourceResponse:
-    """Ask a question about an indexed codebase (SSE streaming)."""
+async def ask_question(
+    request: Request, body: AskRequest, authorization: str | None = Header(default=None)
+) -> EventSourceResponse:
+    """Ask a question about an indexed codebase (SSE streaming).
+
+    ``model: gemini-4-hydrogen`` costs more, so it needs
+    ``Authorization: Bearer <CONTEXTCRAFT_API_TOKEN>`` and is refused when no token is set.
+    """
     question = sanitize_query(body.question)
     if not question:
         raise HTTPException(status_code=400, detail="Question must not be empty")
     if body.model and settings.llm_provider != "gemini":
         raise HTTPException(status_code=400, detail="model applies only to the Gemini LLM provider")
+    if body.model == HYDROGEN_MODEL:
+        if not settings.api_token:
+            raise HTTPException(
+                status_code=403,
+                detail=f"{HYDROGEN_MODEL} is disabled: set CONTEXTCRAFT_API_TOKEN to allow it",
+            )
+        if not secrets.compare_digest(authorization or "", f"Bearer {settings.api_token}"):
+            raise HTTPException(status_code=401, detail="Invalid or missing bearer token")
 
     if settings.embedding_provider == "openai" and not settings.openai_api_key:
         raise HTTPException(status_code=503, detail="OPENAI_API_KEY not configured")

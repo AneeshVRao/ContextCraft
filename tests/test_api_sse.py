@@ -74,10 +74,12 @@ def stubbed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> CodeChunk:
     return chunk
 
 
-async def _ask(**body: Any) -> httpx.Response:
+async def _ask(headers: dict[str, str] | None = None, **body: Any) -> httpx.Response:
     transport = httpx.ASGITransport(app=api.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
-        return await client.post("/ask", json={"question": "what is f?", **body})
+        return await client.post(
+            "/ask", json={"question": "what is f?", **body}, headers=headers or {}
+        )
 
 
 async def test_ask_passes_rate_limiter(stubbed: CodeChunk) -> None:
@@ -204,10 +206,38 @@ async def test_ask_model_opts_into_hydrogen(
     stubbed: CodeChunk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(gemini_llm, "GeminiLLM", _RecordingLLM)
+    monkeypatch.setattr(api.settings, "api_token", "s3cret")
     _RecordingLLM.models.clear()
-    assert (await _ask(model="gemini-4-hydrogen")).status_code == 200
-    assert (await _ask()).status_code == 200
+    auth = {"Authorization": "Bearer s3cret"}
+    assert (await _ask(headers=auth, model="gemini-4-hydrogen")).status_code == 200
+    assert (await _ask()).status_code == 200  # the default model needs no token
     assert _RecordingLLM.models == ["gemini-4-hydrogen", None]
+
+
+@pytest.mark.parametrize(
+    ("token", "headers", "status"),
+    [
+        ("", {}, 403),  # no token configured: hydrogen is off
+        ("", {"Authorization": "Bearer "}, 403),
+        ("s3cret", {}, 401),
+        ("s3cret", {"Authorization": "Bearer wrong"}, 401),
+    ],
+)
+async def test_ask_hydrogen_needs_the_api_token(
+    stubbed: CodeChunk,
+    monkeypatch: pytest.MonkeyPatch,
+    token: str,
+    headers: dict[str, str],
+    status: int,
+) -> None:
+    monkeypatch.setattr(gemini_llm, "GeminiLLM", _RecordingLLM)
+    monkeypatch.setattr(api.settings, "api_token", token)
+    _Embedder.queries.clear()
+    _RecordingLLM.models.clear()
+    resp = await _ask(headers=headers, model="gemini-4-hydrogen")
+    assert resp.status_code == status
+    assert "CONTEXTCRAFT_API_TOKEN" in resp.json()["detail"] or status == 401
+    assert _Embedder.queries == [] and _RecordingLLM.models == []  # refused before any cost
 
 
 async def test_ask_model_outside_the_allowlist_is_422(stubbed: CodeChunk) -> None:

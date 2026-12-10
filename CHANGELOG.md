@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Cost guard for `gemini-4-hydrogen`** — `POST /ask` with `model: gemini-4-hydrogen` needs `Authorization: Bearer <CONTEXTCRAFT_API_TOKEN>` (401 otherwise) and is refused with 403 when no token is set. The default model and the CLI are unchanged.
 - **Field-group chunks** — a Python class whose body is mostly field assignments (8 or more, outnumbering its other statements, such as `Settings` in `config.py`) is indexed as a header chunk (class line, docstring, first fields) plus one chunk per comment-separated group of fields, so a question about one setting retrieves that group instead of the whole class.
 - **Test-file down-weighting** — chunks from test files (`tests/`, `test_*.py`, `*_test.go`, `*.test.ts`, `conftest.py`, …) are tagged at index time (`code_chunks.is_test`, migration `003`) and their RRF score is multiplied by `CONTEXTCRAFT_TEST_CHUNK_PENALTY` (default 0.5). `contextcraft ask --include-tests` and `include_tests` on `POST /ask` turn it off. Existing chunks are untagged until the next full `contextcraft index` (not `--incremental`).
 - **Stale-embedding warning on `ask`** — `contextcraft ask` and `POST /ask` (as a `warning` event) name any searched repository whose vectors came from a different embedding model or text format, with the `contextcraft index <path>` command that re-embeds it.

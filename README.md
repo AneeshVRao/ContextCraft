@@ -202,7 +202,7 @@ All settings use the `CONTEXTCRAFT_` prefix. Full list in `.env.example`.
 |---|---|---|
 | `CONTEXTCRAFT_DATABASE_URL` | `postgresql://contextcraft:…@localhost:5432/contextcraft` | Postgres connection string |
 | `CONTEXTCRAFT_GEMINI_API_KEY` | — | Gemini embeddings + LLM (default provider) |
-| `CONTEXTCRAFT_GEMINI_CHAT_MODEL` | `gemini-3.5-flash-lite` | Gemini LLM model. One question can opt into `gemini-4-hydrogen` with `ask --model` or `"model"` on `POST /ask` |
+| `CONTEXTCRAFT_GEMINI_CHAT_MODEL` | `gemini-3.5-flash-lite` | Gemini LLM model. One question can opt into `gemini-4-hydrogen` with `ask --model` or `"model"` on `POST /ask` (the API needs `Authorization: Bearer <CONTEXTCRAFT_API_TOKEN>` for it) |
 | `CONTEXTCRAFT_EMBEDDING_MODEL` | `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) | Leave unset to use the provider's default. After a change, the next `index` re-embeds every chunk (each repo stores which model made its vectors), and `ask` warns until it has |
 | `CONTEXTCRAFT_EMBEDDING_PROVIDER` | `gemini` | `gemini` or `openai` |
 | `CONTEXTCRAFT_LLM_PROVIDER` | `gemini` | `gemini`, `openai`, `anthropic`, `ollama` |
