@@ -174,7 +174,12 @@ def _field_groups_python(class_node: Node) -> list[list[Node]] | None:
         prev = stmt
     result = []
     for group in groups:
-        while group and group[-1].type == "comment":  # a comment before a method
+        # Drop own-line comments that lead into a method; keep ``x = 1  # note``.
+        while (
+            len(group) > 1
+            and group[-1].type == "comment"
+            and group[-1].start_point[0] > group[-2].end_point[0]
+        ):
             group.pop()
         if any(_is_field(n) for n in group):
             result.append(group)
