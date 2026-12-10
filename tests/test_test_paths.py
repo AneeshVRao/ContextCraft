@@ -21,6 +21,13 @@ from contextcraft.models import ChunkType, CodeChunk, Language, is_test_path
         "web/__tests__/a.js",
         "conftest.py",
         "tests\\a.py",
+        "Tests/A.py",
+        "src/Test_X.py",
+        "web/A.Test.ts",
+        "pkg/testdata/x.go",
+        "web/a.test.mjs",
+        "web/a.spec.cjs",
+        "web/a.spec.mts",
     ],
 )
 def test_test_paths(path: str) -> None:
@@ -28,7 +35,17 @@ def test_test_paths(path: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["src/contest.py", "src/testing.py", "latest_tool.py", "web/attest.ts", "src/a.py"]
+    "path",
+    [
+        "src/contest.py",
+        "src/testing.py",
+        "latest_tool.py",
+        "web/attest.ts",
+        "src/a.py",
+        "src/Contest.py",
+        "web/latest.mjs",
+        "testdata_helper.py",
+    ],
 )
 def test_source_paths(path: str) -> None:
     assert not is_test_path(path)

@@ -58,11 +58,13 @@ LANGUAGE_GRAMMAR_MAP: dict[Language, str] = {
     Language.GO: "go",
 }
 
-# Test files: a tests/test/__tests__ directory, test_*.py, *_test.py|go, *.test|spec.js|ts(x),
-# conftest.py. Their chunks are down-weighted in hybrid search (settings.test_chunk_penalty).
+# Test files (case-insensitive): a tests/test/__tests__/testdata directory, test_*.py,
+# *_test.py|go, *.test|spec.[cm][jt]s(x), conftest.py. Their chunks are down-weighted in
+# hybrid search (settings.test_chunk_penalty).
 _TEST_PATH = re.compile(
-    r"(^|/)(tests?|__tests__)/|(^|/)(test_[^/]*\.py|conftest\.py)$"
-    r"|_test\.(py|go)$|\.(test|spec)\.[jt]sx?$"
+    r"(^|/)(tests?|__tests__|testdata)/|(^|/)(test_[^/]*\.py|conftest\.py)$"
+    r"|_test\.(py|go)$|\.(test|spec)\.[cm]?[jt]sx?$",
+    re.IGNORECASE,
 )
 
 
