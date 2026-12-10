@@ -45,15 +45,19 @@ code structure — not just text.
 
 ## Results
 
-Measured on ContextCraft's own codebase (545 chunks, 10 questions, 3 runs, default RRF
-configuration), May 2026 vs 2026-12-10:
+Measured on ContextCraft's own codebase with 10 questions and the default RRF
+configuration. "Now" is 3 runs on 2026-12-10 at 545 chunks.
 
 | | Before | Now |
 |---|---|---|
-| Source hit rate | 80.0% | **95.0%** |
-| Faithful answers | 73.3% | **90.0%** |
-| Test-file chunks in the top 5 | 15 / 50 | **1 / 50** |
-| Embedding calls to re-index unchanged code | one per chunk | **0** |
+| Source hit rate | 80.0%¹ | **95.0%** |
+| Faithful answers | 73.3%¹ | **90.0%** |
+| Test-file chunks in the top 5 | 15 / 50² | **1 / 50** |
+| Embedding calls to re-index unchanged code | one per chunk³ | **0** |
+
+¹ May 2026, v0.3.0, 3 runs, about 270 chunks, older reranker and LLM.
+² Before the test-file penalty: 1 run on 2026-12-10 at `d9e3ffc`, 494 chunks.
+³ Before content-hash reuse of stored vectors.
 
 Ten questions is a small set and faithfulness is judged by an LLM, so read these as
 direction, not precision. Models, latency, the rerank configurations and the limitations:
@@ -218,7 +222,7 @@ All settings use the `CONTEXTCRAFT_` prefix. Full list in `.env.example`.
 |---|---|---|
 | `CONTEXTCRAFT_DATABASE_URL` | `postgresql://contextcraft:…@localhost:5432/contextcraft` | Postgres connection string |
 | `CONTEXTCRAFT_GEMINI_API_KEY` | — | Gemini embeddings + LLM (default provider) |
-| `CONTEXTCRAFT_GEMINI_CHAT_MODEL` | `gemini-3.5-flash-lite` | Gemini LLM model. One question can opt into `gemini-4-hydrogen` with `ask --model` or `"model"` on `POST /ask`. The API needs `Authorization: Bearer <CONTEXTCRAFT_API_TOKEN>` whenever hydrogen would answer, including when it is set here as the default |
+| `CONTEXTCRAFT_GEMINI_CHAT_MODEL` | `gemini-3.5-flash-lite` | Gemini LLM model. One question can opt into `gemini-4-hydrogen` with `ask --model` or `"model"` on `POST /ask`. The API needs `Authorization: Bearer <CONTEXTCRAFT_API_TOKEN>` whenever hydrogen would answer, including when it is set here as the default (the web UI sends no token, so it can't use a hydrogen default) |
 | `CONTEXTCRAFT_ANTHROPIC_MODEL` | `claude-sonnet-5-5` | Anthropic LLM model |
 | `CONTEXTCRAFT_EMBEDDING_MODEL` | `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) | Leave unset to use the provider's default. After a change, the next `index` re-embeds every chunk (each repo stores which model made its vectors), and `ask` warns until it has |
 | `CONTEXTCRAFT_EMBEDDING_PROVIDER` | `gemini` | `gemini` or `openai` |
