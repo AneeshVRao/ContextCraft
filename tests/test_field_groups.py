@@ -108,3 +108,9 @@ def test_imports_and_inheritance_target_only_the_class_header(tmp_path: Path) ->
         for e in edges
         if by_id[e.target_chunk_id].file_path == "config.py"
     )
+
+
+def test_same_line_comment_at_the_end_of_a_group_is_kept(tmp_path: Path) -> None:
+    text = SETTINGS.replace("db_timeout: int = 3", "db_timeout: int = 3  # seconds, keep low")
+    groups = [c for c in _classes(_parse(tmp_path, "config.py", text)) if c.parent_name]
+    assert groups[0].content.rstrip().endswith("db_timeout: int = 3  # seconds, keep low")
