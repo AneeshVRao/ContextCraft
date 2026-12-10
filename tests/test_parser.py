@@ -328,3 +328,13 @@ class TestModuleLevelCode:
         src = tmp_path / "f.py"
         src.write_text("def f():\n    return 1\n", encoding="utf-8")
         assert [c.chunk_type for c in parse_file(src)] == [ChunkType.FUNCTION]
+
+
+def test_import_attachment_is_its_own_documented_function_chunk():
+    """Q10 ("How are file imports attached to code chunks?") needs a chunk about exactly that."""
+    src = Path(__file__).parents[1] / "src" / "contextcraft" / "parser" / "ast_parser.py"
+    chunks = parse_file(src, repo_root=src.parents[3])
+    attach = [c for c in chunks if c.name == "_chunk_imports"]
+    assert len(attach) == 1
+    assert attach[0].chunk_type == ChunkType.FUNCTION
+    assert "imports are attached to" in attach[0].content
