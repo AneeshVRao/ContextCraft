@@ -6,17 +6,20 @@ Supports streaming and non-streaming generation.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from contextcraft.config import settings
 from contextcraft.llm.base import BaseLLM
 
 logger = logging.getLogger(__name__)
+
+STREAM_MAX_TRIES = 3  # tries for a 503 that arrives before any token
 
 
 class GeminiLLM(BaseLLM):
@@ -46,15 +49,31 @@ class GeminiLLM(BaseLLM):
         return str(response.text)
 
     async def stream(self, system_prompt: str, user_message: str) -> AsyncIterator[str]:
-        """Yield response tokens as they arrive."""
-        response = await self.client.aio.models.generate_content_stream(
-            model=self.model,
-            contents=user_message,
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                temperature=0.1,
-            ),
-        )
-        async for chunk in response:
-            if chunk.text:
-                yield chunk.text
+        """Yield response tokens as they arrive.
+
+        A 503 (model overloaded) before the first token is retried, at most
+        ``STREAM_MAX_TRIES`` tries in all, waiting 2 s then 4 s. Once tokens have
+        been yielded the error propagates, so no text is ever sent twice.
+        """
+        for attempt in range(1, STREAM_MAX_TRIES + 1):
+            started = False
+            try:
+                response = await self.client.aio.models.generate_content_stream(
+                    model=self.model,
+                    contents=user_message,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_prompt,
+                        temperature=0.1,
+                    ),
+                )
+                async for chunk in response:
+                    if chunk.text:
+                        started = True
+                        yield chunk.text
+                return
+            except errors.ServerError as exc:
+                if started or exc.code != 503 or attempt == STREAM_MAX_TRIES:
+                    raise
+                wait = 2.0**attempt
+                logger.warning("Gemini 503 before the first token, retry in %.0fs", wait)
+                await asyncio.sleep(wait)
