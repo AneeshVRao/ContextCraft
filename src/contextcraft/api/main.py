@@ -212,7 +212,7 @@ async def ask_question(
 ) -> EventSourceResponse:
     """Ask a question about an indexed codebase (SSE streaming).
 
-    ``model: gemini-4-hydrogen`` costs more, so it needs
+    ``gemini-4-hydrogen`` (requested, or the server default) costs more, so it needs
     ``Authorization: Bearer <CONTEXTCRAFT_API_TOKEN>`` and is refused when no token is set.
     """
     question = sanitize_query(body.question)
@@ -220,7 +220,10 @@ async def ask_question(
         raise HTTPException(status_code=400, detail="Question must not be empty")
     if body.model and settings.llm_provider != "gemini":
         raise HTTPException(status_code=400, detail="model applies only to the Gemini LLM provider")
-    if body.model == HYDROGEN_MODEL:
+    # The server default counts too: a hydrogen default must not bypass the token.
+    if settings.llm_provider == "gemini" and (body.model or settings.gemini_chat_model) == (
+        HYDROGEN_MODEL
+    ):
         if not settings.api_token:
             raise HTTPException(
                 status_code=403,
