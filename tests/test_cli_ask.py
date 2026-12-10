@@ -171,3 +171,38 @@ def test_stale_warning_for_a_repo_without_recorded_vectors() -> None:
     assert "r: has no vectors from the current embedding model" in warning
     assert "different embedding model" not in warning
     assert "contextcraft index /r" in warning
+
+
+async def test_ask_keeps_test_chunks_down_weighted_after_reranking(
+    embedder: _Embedder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import contextcraft.reranker.cohere as cohere
+
+    def result(path: str, score: float) -> SearchResult:
+        chunk = CodeChunk(
+            file_path=path,
+            chunk_type=ChunkType.FUNCTION,
+            name="f",
+            content="def f(): ...",
+            start_line=1,
+            end_line=1,
+            language=Language.PYTHON,
+        )
+        return SearchResult(chunk=chunk, score=score, rank=1)
+
+    class _Reranker:
+        async def rerank(self, query: str, results: list[SearchResult], top_n: int) -> Any:
+            return [result("tests/test_a.py", 0.9), result("src/a.py", 0.8)]
+
+    seen: list[list[str]] = []
+
+    def build_context(results: list[SearchResult], **_: Any) -> str:
+        seen.append([r.chunk.file_path for r in results])
+        return ""
+
+    monkeypatch.setattr(cohere, "CohereReranker", _Reranker)
+    monkeypatch.setattr(cli, "build_context", build_context)
+    monkeypatch.setattr(cli.settings, "rerank_enabled", True)
+    monkeypatch.setattr(cli.settings, "cohere_api_key", "test")
+    await cli._ask_async("q", None, False, None, False, False)
+    assert seen == [["src/a.py", "tests/test_a.py"]]

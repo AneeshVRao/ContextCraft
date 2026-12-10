@@ -37,7 +37,7 @@ from contextcraft.llm.base import BaseLLM
 from contextcraft.models import SearchResult
 from contextcraft.reranker.cohere import CohereReranker, RerankerUnavailableError
 from contextcraft.search.context_builder import build_context
-from contextcraft.search.hybrid import hybrid_search
+from contextcraft.search.hybrid import down_weight_tests, hybrid_search
 from contextcraft.security import sanitize_query, validate_repo_path
 from contextcraft.startup import verify_startup
 
@@ -292,6 +292,7 @@ async def ask_question(
         try:
             reranker = CohereReranker()
             results = await reranker.rerank(question, results, body.top_k)
+            results = down_weight_tests(results, body.include_tests)
         except RerankerUnavailableError as exc:
             logger.warning("%s", exc)
             rerank_warning = str(exc)

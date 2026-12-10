@@ -56,7 +56,7 @@ from contextcraft.models import (
 from contextcraft.parser.ast_parser import detect_language, parse_file_async
 from contextcraft.reranker.cohere import RerankerUnavailableError
 from contextcraft.search.context_builder import build_context, format_sources
-from contextcraft.search.hybrid import hybrid_search
+from contextcraft.search.hybrid import down_weight_tests, hybrid_search
 from contextcraft.security import is_inside_repo, sanitize_query, validate_repo_path
 
 app = typer.Typer(
@@ -607,6 +607,7 @@ async def _ask_async(
             reranker = CohereReranker()
             try:
                 results = await reranker.rerank(question, results, top_k)
+                results = down_weight_tests(results, include_tests)
             except RerankerUnavailableError as exc:
                 console.print(f"  [yellow]⚠ {exc}[/yellow]")
                 results = results[:top_k]
