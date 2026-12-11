@@ -35,7 +35,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_version: str = "0.4.0"
+    app_version: str = "0.4.1"
 
     # --- Database --------------------------------------------------------
     database_url: str = Field(

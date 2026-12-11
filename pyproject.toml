@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "contextcraft-py"
-version = "0.4.0"
+version = "0.4.1"
 description = "CLI + API that indexes any codebase with tree-sitter, stores semantic chunks in pgvector, and answers engineering questions with full file + git-history context."
 readme = "README.md"
 requires-python = ">=3.11"

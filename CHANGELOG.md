@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] — 2026-12-11
+
+### Fixed
+- **Source distribution contents** — the 0.4.0 sdist on PyPI included local files that are not part of the project (working notes, internal audit and review files, editor caches) because no sdist file list was set. The sdist is now limited to `src/`, `tests/`, `README.md`, `CHANGELOG.md`, `BENCHMARK.md`, `LICENSE`, `.env.example` and `pyproject.toml`, and CI fails if it holds anything else (`scripts/check_sdist.py`). The wheel was not affected. Use 0.4.1 instead of 0.4.0.
+- **README links** — links to `LICENSE` and `BENCHMARK.md` are absolute, so they work on the PyPI project page.
+
 ## [0.4.0] — 2026-12-10
 
 ### Added
@@ -47,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Field-group chunks (PR #7 follow-ups)** — a group chunk's first line keeps its class-body indentation, and group chunks (named after their first field) are no longer inheritance targets, so `class A(api_host)` can't link to a `Settings` field group. The next index re-embeds only the changed group chunks.
 - **Test-file detection** — test paths are matched case-insensitively (`Tests/`, `Test_X.py`) and also cover `testdata/` directories and `.mjs`/`.cjs`/`.mts`/`.cts` test and spec files (`a.test.mjs`, `a.spec.cjs`). A full `contextcraft index` re-tags existing chunks.
-- **Hydrogen as the server default** — when `CONTEXTCRAFT_GEMINI_CHAT_MODEL=gemini-4-hydrogen`, `POST /ask` without a `model` now needs the API token too (403 with no token set, 401 without the header), so the cost guard can't be bypassed by omitting `model`.
+- **Hydrogen as the server default** — when `CONTEXTCRAFT_GEMINI_CHAT_MODEL=gemini-4-hydrogen`, `POST /ask` without a `model` now needs the API token too (403 with no token set, 401 without the header), so the cost guard can't be bypassed by omitting `model`. Any spelling that contains `gemini-4-hydrogen` (such as `models/gemini-4-hydrogen` or `gemini-4-hydrogen-preview`) counts.
 - **Embedding fingerprint follow-ups (PR #6)** — a repo with no recorded fingerprint (never embedded, or indexed before fingerprints) is described as having no vectors from the current model instead of a model change, both on `ask` and on `index`. `upsert_repository` without a fingerprint keeps the stored one. The HNSW index is built only when the run embeds. A `POST /ask` 404 ("No relevant code found") now includes the stale-embedding warning.
 - **Gemini 503 during `ask`** — a 503 (model overloaded) before the first streamed token is retried, up to 3 tries with 2 s / 4 s waits. A 503 after tokens have started still ends the stream with the `error` event, so no text is repeated.
 - **Embedding fingerprint per repository** — each index records which embedding provider, model and text format made its vectors (`repositories.embedding_fingerprint`, migration `002`). When that changes, or an index predates the column, the next `contextcraft index` re-embeds every chunk instead of reusing stored vectors by content hash, and turns `--incremental` into a full index so unchanged files are re-embedded too. `--skip-embeddings` or a missing key keeps the old vectors and fingerprint.
