@@ -192,6 +192,17 @@ async def get_embeddings_by_hash(repo_id: UUID) -> dict[str, list[float]]:
     return {r["content_hash"]: json.loads(r["embedding"]) for r in rows}
 
 
+async def embedding_progress(repo_id: UUID) -> tuple[int, int]:
+    """Return ``(chunks with a vector, all chunks)`` for the repository."""
+    pool = await get_pool()
+    row = await pool.fetchrow(
+        "SELECT count(embedding) AS embedded, count(*) AS total"
+        " FROM code_chunks WHERE repo_id = $1",
+        repo_id,
+    )
+    return int(row["embedded"]), int(row["total"])
+
+
 async def get_unembedded(repo_id: UUID, limit: int) -> list[tuple[str, str]]:
     """Return ``(content_hash, content)`` for up to *limit* distinct hashes with no vector.
 
