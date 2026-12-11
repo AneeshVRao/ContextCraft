@@ -192,6 +192,42 @@ async def get_embeddings_by_hash(repo_id: UUID) -> dict[str, list[float]]:
     return {r["content_hash"]: json.loads(r["embedding"]) for r in rows}
 
 
+async def get_unembedded(repo_id: UUID, limit: int) -> list[tuple[str, str]]:
+    """Return ``(content_hash, content)`` for up to *limit* distinct hashes with no vector.
+
+    Ordered by each hash's first location (file path, start line), so runs are repeatable.
+    """
+    pool = await get_pool()
+    rows = await pool.fetch(
+        "SELECT content_hash, content FROM ("
+        " SELECT DISTINCT ON (content_hash) content_hash, content, file_path, start_line"
+        " FROM code_chunks WHERE repo_id = $1 AND embedding IS NULL"
+        " ORDER BY content_hash, file_path, start_line"
+        ") first ORDER BY file_path, start_line LIMIT $2",
+        repo_id,
+        limit,
+    )
+    return [(r["content_hash"], r["content"]) for r in rows]
+
+
+async def set_embeddings_by_hash(
+    repo_id: UUID,
+    vectors: dict[str, list[float]],
+    conn: asyncpg.Connection | None = None,
+) -> int:
+    """Store each vector on every chunk of the repo with that content hash. Returns rows set."""
+    db = conn or await get_pool()
+    result = await db.execute(
+        "UPDATE code_chunks c SET embedding = v.embedding::vector"
+        " FROM unnest($2::text[], $3::text[]) AS v(content_hash, embedding)"
+        " WHERE c.repo_id = $1 AND c.content_hash = v.content_hash",
+        repo_id,
+        list(vectors),
+        ["[" + ",".join(str(x) for x in vec) + "]" for vec in vectors.values()],
+    )
+    return int(result.split()[-1])
+
+
 async def delete_chunks_by_repo(
     repo_id: UUID,
     file_paths: list[str] | None = None,
