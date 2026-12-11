@@ -486,15 +486,14 @@ async def _index_async(
     )
 
 
-async def _embed_missing(repo_id: UUID, limit: int) -> tuple[int, int]:
+async def _embed_missing(repo_id: UUID, limit: int) -> None:
     """Embed up to *limit* content hashes that have no vector yet, committing each batch.
 
-    Returns ``(embedded, total)`` chunks afterwards. On any error the batches already
-    committed stay, the failed one leaves nothing, and the error is re-raised.
+    Each batch is stored by one UPDATE (atomic on its own). On any error the batches
+    already stored stay, the failed one leaves nothing, and the error is re-raised.
     """
     todo = await chunks_repo.get_unembedded(repo_id, limit)
     embedder = _get_embedder()
-    pool = await get_pool()
     batch_size = settings.embedding_batch_size
     console.print(f"  Embedding {len(todo)} chunks (--embed-limit {limit})…")
     try:
@@ -502,8 +501,7 @@ async def _embed_missing(repo_id: UUID, limit: int) -> tuple[int, int]:
             batch = todo[i : i + batch_size]
             vectors = await embedder.embed([text for _, text in batch])
             by_hash = dict(zip([h for h, _ in batch], vectors, strict=True))
-            async with pool.acquire() as conn, conn.transaction():
-                await chunks_repo.set_embeddings_by_hash(repo_id, by_hash, conn=conn)
+            await chunks_repo.set_embeddings_by_hash(repo_id, by_hash)
     except BaseException:
         embedded, total = await chunks_repo.embedding_progress(repo_id)
         console.print(
@@ -514,7 +512,6 @@ async def _embed_missing(repo_id: UUID, limit: int) -> tuple[int, int]:
     embedded, total = await chunks_repo.embedding_progress(repo_id)
     hint = "; run the same command again to continue" if embedded < total else ""
     console.print(f"  [green]✓[/green] Embedded {embedded:,}/{total:,} chunks{hint}")
-    return embedded, total
 
 
 @app.command()
