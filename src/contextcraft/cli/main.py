@@ -13,6 +13,7 @@ import logging
 import sys
 from pathlib import Path
 from typing import get_args
+from uuid import UUID
 
 # Force UTF-8 encoding for standard output to avoid UnicodeEncodeError in Windows
 if sys.stdout.encoding.lower() != "utf-8":
@@ -209,8 +210,18 @@ def index(
     re_embed: bool = typer.Option(
         False, "--re-embed", help="Embed every chunk again (after changing the embedding model)"
     ),
+    embed_limit: int | None = typer.Option(
+        None,
+        "--embed-limit",
+        min=1,
+        help="Embed at most N new chunks this run and save progress, "
+        "for indexing across several days of quota",
+    ),
 ) -> None:
     """Index a codebase: parse → git blame → embed → store."""
+    if embed_limit is not None and skip_embeddings:
+        console.print("[red]Error:[/red] --embed-limit cannot be combined with --skip-embeddings")
+        raise typer.Exit(1)
     try:
         resolved = validate_repo_path(Path(repo_path))
     except ValueError as exc:
@@ -220,7 +231,9 @@ def index(
     async def _run() -> None:
         # The pool is closed here, not in _index_async: POST /index shares the API's pool.
         try:
-            await _index_async(resolved, incremental, skip_embeddings, skip_git, re_embed)
+            await _index_async(
+                resolved, incremental, skip_embeddings, skip_git, re_embed, embed_limit
+            )
         except EmbeddingQuotaExhaustedError as e:
             console.print(f"  [red]✗ {e}[/red]")
             raise typer.Exit(1) from e
@@ -236,7 +249,11 @@ async def _index_async(
     skip_embeddings: bool,
     skip_git: bool,
     re_embed: bool = False,
+    embed_limit: int | None = None,
 ) -> None:
+    """Index *repo_path*. All-or-nothing, except that with *embed_limit* the chunks are
+    stored first and then at most *embed_limit* missing vectors are embedded, one committed
+    batch at a time, so a run stopped by the quota keeps its earlier batches."""
     if not repo_path.is_dir():
         console.print(f"[red]Error:[/red] {repo_path} is not a directory")
         raise typer.Exit(1)
@@ -257,6 +274,9 @@ async def _index_async(
         (settings.embedding_provider == "gemini" and settings.gemini_api_key)
         or (settings.embedding_provider == "openai" and settings.openai_api_key)
     )
+    if embed_limit is not None and not will_embed:
+        console.print("[red]Error:[/red] --embed-limit needs an embedding API key")
+        raise typer.Exit(1)
     stale = will_embed and repo is not None and repo.embedding_fingerprint != fingerprint
     if stale:
         console.print(
@@ -289,6 +309,8 @@ async def _index_async(
 
     if not files_to_process and not removed:
         console.print("  [green]No files to process — index is up to date[/green]")
+        if embed_limit is not None and repo is not None:
+            await _embed_missing(repo.id, embed_limit)
         return
 
     # Detect languages (of the whole repo, so an incremental run doesn't drop any)
@@ -342,7 +364,7 @@ async def _index_async(
         for chunk in all_chunks:
             chunk.embedding = by_hash.get(chunk.content_hash)
 
-    if will_embed:
+    if will_embed and embed_limit is None:
         # Embed each content hash not already stored once; copy the vector to every chunk.
         todo = {c.content_hash: c.content for c in all_chunks if c.embedding is None}
         hashes, texts = list(todo), list(todo.values())
@@ -378,6 +400,8 @@ async def _index_async(
             if chunk.embedding is None:
                 chunk.embedding = new_vectors.get(chunk.content_hash)
         console.print(f"  [green]✓[/green] Embedded {len(texts)} new chunks")
+    elif embed_limit is not None:
+        pass  # embedded after the chunks are stored, by _embed_missing
     elif skip_embeddings:
         console.print("  [dim]Skipping embeddings (--skip-embeddings)[/dim]")
     else:
@@ -386,7 +410,7 @@ async def _index_async(
             "  Set CONTEXTCRAFT_GEMINI_API_KEY or CONTEXTCRAFT_OPENAI_API_KEY to enable vector search."
         )
     missing = sum(1 for c in all_chunks if c.embedding is None)
-    if missing:
+    if missing and embed_limit is None:
         console.print(
             f"  [yellow]⚠ {missing} chunks have no embedding; the next full index with a "
             "key embeds them (--incremental only embeds changed files).[/yellow]"
@@ -436,6 +460,9 @@ async def _index_async(
         await insert_edges(edges, conn=conn)
         count = await chunks_repo.update_chunk_count(repo_id, conn=conn)
 
+    if embed_limit is not None:
+        await _embed_missing(repo_id, embed_limit)
+
     # --- Create HNSW index (Pitfall 3: after bulk insert) ---
     if will_embed:
         try:
@@ -457,6 +484,37 @@ async def _index_async(
         f"\n  [bold green]Done![/bold green] Indexed {count} chunks from "
         f"[cyan]{repo_path.name}[/cyan]\n"
     )
+
+
+async def _embed_missing(repo_id: UUID, limit: int) -> tuple[int, int]:
+    """Embed up to *limit* content hashes that have no vector yet, committing each batch.
+
+    Returns ``(embedded, total)`` chunks afterwards. On any error the batches already
+    committed stay, the failed one leaves nothing, and the error is re-raised.
+    """
+    todo = await chunks_repo.get_unembedded(repo_id, limit)
+    embedder = _get_embedder()
+    pool = await get_pool()
+    batch_size = settings.embedding_batch_size
+    console.print(f"  Embedding {len(todo)} chunks (--embed-limit {limit})…")
+    try:
+        for i in range(0, len(todo), batch_size):
+            batch = todo[i : i + batch_size]
+            vectors = await embedder.embed([text for _, text in batch])
+            by_hash = dict(zip([h for h, _ in batch], vectors, strict=True))
+            async with pool.acquire() as conn, conn.transaction():
+                await chunks_repo.set_embeddings_by_hash(repo_id, by_hash, conn=conn)
+    except BaseException:
+        embedded, total = await chunks_repo.embedding_progress(repo_id)
+        console.print(
+            f"  [yellow]Embedded {embedded:,}/{total:,} chunks; run the same command after "
+            "the quota resets (midnight Pacific)[/yellow]"
+        )
+        raise
+    embedded, total = await chunks_repo.embedding_progress(repo_id)
+    hint = "; run the same command again to continue" if embedded < total else ""
+    console.print(f"  [green]✓[/green] Embedded {embedded:,}/{total:,} chunks{hint}")
+    return embedded, total
 
 
 @app.command()
