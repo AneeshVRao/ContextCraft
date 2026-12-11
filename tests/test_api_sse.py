@@ -371,3 +371,25 @@ async def test_ask_hydrogen_default_variants_need_the_api_token(
     assert (await _ask()).status_code == 403
     assert (await _ask(model="gemini-3.5-flash-lite")).status_code == 200
     assert _RecordingLLM.models == ["gemini-3.5-flash-lite"]
+
+
+async def test_ask_shows_partial_and_stale_warnings_together(
+    stubbed: CodeChunk, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    partial = Repository(
+        id=uuid4(), name="demo", local_path=str(tmp_path), chunk_count=10, embedded_chunks=4
+    )
+
+    async def list_repositories() -> list[Repository]:
+        return [partial]  # no fingerprint stored, so it is also stale
+
+    monkeypatch.setattr(api.chunks_repo, "list_repositories", list_repositories)
+    resp = await _ask()
+    warnings = [
+        json.loads(line[len("data:") :])["content"]
+        for line in resp.text.splitlines()
+        if line.startswith("data:") and '"warning"' in line
+    ]
+    assert len(warnings) == 1
+    assert "has no vectors from the current embedding model" in warnings[0]
+    assert "demo: 4/10 chunks embedded" in warnings[0]

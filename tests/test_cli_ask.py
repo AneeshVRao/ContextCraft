@@ -206,3 +206,24 @@ async def test_ask_keeps_test_chunks_down_weighted_after_reranking(
     monkeypatch.setattr(cli.settings, "cohere_api_key", "test")
     await cli._ask_async("q", None, False, None, False, False)
     assert seen == [["src/a.py", "tests/test_a.py"]]
+
+
+async def test_ask_warns_when_the_repo_is_partially_embedded(
+    embedder: _Embedder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    partial = Repository(
+        id=uuid4(),
+        name="fastapi",
+        local_path=str(tmp_path),
+        embedding_fingerprint=embedding_fingerprint(),
+        chunk_count=5581,
+        embedded_chunks=3000,
+    )
+
+    async def list_repositories() -> list[Repository]:
+        return [partial]
+
+    monkeypatch.setattr(cli.chunks_repo, "list_repositories", list_repositories)
+    out = _recorded_console(monkeypatch)
+    await cli._ask_async("q", None, False, None, True, False)
+    assert "fastapi: 3,000/5,581 chunks embedded" in out.export_text()

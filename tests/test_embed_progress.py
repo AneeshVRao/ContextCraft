@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import asyncpg
 import pytest
+from rich.console import Console
 
 import contextcraft.cli.main as cli
 from contextcraft.config import settings
@@ -96,3 +98,45 @@ async def test_zero_vector_ranks_below_every_real_vector(repo: Path) -> None:
     assert found is not None
     results = await _search_one_repo([1.0] + [0.0] * 1535, "zzzunmatched", found.id, top_k=3)
     assert [r.chunk.name for r in results] == ["gamma", "beta", "alpha"]
+
+
+async def test_status_shows_embedding_progress(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def noop() -> None:
+        return None
+
+    async def list_repositories() -> list[Repository]:
+        return [_repo(3000, 5581), _repo(None, 0, "/empty")]
+
+    out = Console(record=True, width=200)
+    monkeypatch.setattr(cli, "console", out)
+    monkeypatch.setattr(cli, "run_migrations", noop)
+    monkeypatch.setattr(cli, "close_pool", noop)
+    monkeypatch.setattr(cli.chunks_repo, "list_repositories", list_repositories)
+    await cli._status_async()
+    assert "3,000 / 5,581 (53%)" in out.export_text()
+
+
+async def test_eval_refuses_a_partially_embedded_repo(monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "run_eval", Path(__file__).parents[1] / "eval" / "run_eval.py"
+    )
+    assert spec is not None and spec.loader is not None
+    run_eval = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run_eval)
+
+    async def noop() -> None:
+        return None
+
+    async def list_repositories() -> list[Repository]:
+        return [_repo(3000, 5581)]
+
+    def no_embedder() -> None:
+        raise AssertionError("built an embedder")
+
+    monkeypatch.setattr(run_eval, "run_migrations", noop)
+    monkeypatch.setattr(run_eval, "close_pool", noop)
+    monkeypatch.setattr(run_eval.chunks_repo, "list_repositories", list_repositories)
+    monkeypatch.setattr(run_eval, "_get_embedder", no_embedder)
+    with pytest.raises(SystemExit) as exc:
+        await run_eval.run_evaluation()
+    assert exc.value.code == 1
