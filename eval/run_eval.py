@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import statistics
+import sys
 import time
 from pathlib import Path
 from uuid import UUID
@@ -21,6 +22,7 @@ from contextcraft.cli.main import _get_embedder, _get_llm
 from contextcraft.config import settings
 from contextcraft.db import chunks_repo
 from contextcraft.db.connection import close_pool, run_migrations
+from contextcraft.embeddings.base import partial_embedding_warning
 from contextcraft.search.hybrid import down_weight_tests, hybrid_search
 
 logging.basicConfig(level=logging.WARNING)
@@ -71,6 +73,12 @@ async def run_evaluation(
         console.print("[red]No repos indexed. Please index the codebase first.[/red]")
         await close_pool()
         return
+
+    if warning := partial_embedding_warning(repos[:1]):
+        # Scores on a partly embedded repo would understate vector search: refuse.
+        console.print(f"[red]Refusing to evaluate: {warning}[/red]", soft_wrap=True)
+        await close_pool()
+        sys.exit(1)
 
     repo_id = repos[0].id
     embedder = _get_embedder()
@@ -198,7 +206,6 @@ async def run_evaluation(
 
 
 if __name__ == "__main__":
-    import sys
 
     use_rerank = "--rerank" in sys.argv
     use_deps = "--deps" in sys.argv

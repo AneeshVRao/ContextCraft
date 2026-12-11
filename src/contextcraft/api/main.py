@@ -30,7 +30,7 @@ from sse_starlette.sse import EventSourceResponse
 from contextcraft.config import GeminiChatModel, settings
 from contextcraft.db import chunks_repo
 from contextcraft.db.connection import close_pool, run_migrations
-from contextcraft.embeddings.base import BaseEmbedder, stale_embedding_warning
+from contextcraft.embeddings.base import BaseEmbedder, embedding_warnings
 from contextcraft.embeddings.gemini import GeminiEmbedder
 from contextcraft.embeddings.openai import OpenAIEmbedder
 from contextcraft.llm.base import BaseLLM
@@ -285,7 +285,7 @@ async def ask_question(
     )
 
     if not results:
-        stale = stale_embedding_warning(target_repos)
+        stale = embedding_warnings(target_repos)
         raise HTTPException(
             status_code=404,
             detail="No relevant code found" + (f". {stale}" if stale else ""),
@@ -367,7 +367,7 @@ Be concise but thorough. Use markdown formatting."""
             llm = OpenAILLM()
 
         # One event: the web UI shows only the latest warning.
-        warning = " ".join(w for w in (stale_embedding_warning(target_repos), rerank_warning) if w)
+        warning = " ".join(w for w in (embedding_warnings(target_repos), rerank_warning) if w)
         if warning:
             yield _sse("warning", content=warning)
 

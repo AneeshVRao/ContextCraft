@@ -63,6 +63,13 @@ def partial_embedding_warning(repos: Iterable[Repository]) -> str | None:
     )
 
 
+def embedding_warnings(repos: Iterable[Repository]) -> str | None:
+    """The stale and partial warnings for *repos*, joined into one message, if any."""
+    repos = list(repos)
+    found = [w for w in (stale_embedding_warning(repos), partial_embedding_warning(repos)) if w]
+    return " ".join(found) or None
+
+
 def _quoted(path: str) -> str:
     """Quote a path with spaces so the command pastes into PowerShell or bash."""
     return f'"{path}"' if any(c.isspace() for c in path) else path

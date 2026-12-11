@@ -43,7 +43,7 @@ from contextcraft.embeddings.base import (
     BaseEmbedder,
     EmbeddingQuotaExhaustedError,
     embedding_fingerprint,
-    stale_embedding_warning,
+    embedding_warnings,
 )
 from contextcraft.git.async_git import run_git
 from contextcraft.git.blame import get_chunk_blame, get_file_blame
@@ -617,7 +617,7 @@ async def _ask_async(
     console.print(
         f"\n[bold blue]ContextCraft[/bold blue] — Searching {repo_names} ({chunk_count} chunks)\n"
     )
-    if stale_warning := stale_embedding_warning(target_repos):
+    if stale_warning := embedding_warnings(target_repos):
         # soft_wrap: keep the `contextcraft index <path>` command copyable on one line.
         console.print(f"[yellow]⚠ {escape(stale_warning)}[/yellow]\n", soft_wrap=True)
 
@@ -730,6 +730,13 @@ def status() -> None:
     asyncio.run(_status_async())
 
 
+def _embedded_cell(embedded: int | None, total: int) -> str:
+    """``3,000 / 5,581 (53%)``, or ``—`` when unknown or empty."""
+    if embedded is None or total == 0:
+        return "—"
+    return f"{embedded:,} / {total:,} ({embedded * 100 // total}%)"
+
+
 async def _status_async() -> None:
     await run_migrations()
 
@@ -745,6 +752,7 @@ async def _status_async() -> None:
     table.add_column("Path", style="dim")
     table.add_column("Languages", style="green")
     table.add_column("Chunks", justify="right", style="bold")
+    table.add_column("Embedded", justify="right")
     table.add_column("Last Indexed", style="yellow")
     table.add_column("Last Commit", style="dim", max_width=12)
 
@@ -756,6 +764,7 @@ async def _status_async() -> None:
             repo.local_path,
             langs,
             str(repo.chunk_count),
+            _embedded_cell(repo.embedded_chunks, repo.chunk_count),
             indexed,
             (repo.last_commit_hash or "—")[:12],
         )
