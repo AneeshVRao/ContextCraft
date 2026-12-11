@@ -5,7 +5,7 @@
 [![CI](https://github.com/AneeshVRao/ContextCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/AneeshVRao/ContextCraft/actions)
 [![PyPI](https://img.shields.io/pypi/v/contextcraft-py.svg)](https://pypi.org/project/contextcraft-py/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/AneeshVRao/ContextCraft/blob/main/LICENSE)
 
 ---
 
@@ -61,7 +61,7 @@ configuration. "Now" is 3 runs on 2026-12-10 at 545 chunks.
 
 Ten questions is a small set and faithfulness is judged by an LLM, so read these as
 direction, not precision. Models, latency, the rerank configurations and the limitations:
-[BENCHMARK.md](BENCHMARK.md).
+[BENCHMARK.md](https://github.com/AneeshVRao/ContextCraft/blob/main/BENCHMARK.md).
 
 ---
 
@@ -340,7 +340,7 @@ python eval/run_eval.py --rerank --deps --runs 3
 
 Measures source hit rate (does the right file appear?), faithfulness (does the
 answer cover the ground truth?), and retrieval latency (P50/P95). Full results
-and methodology: [BENCHMARK.md](BENCHMARK.md).
+and methodology: [BENCHMARK.md](https://github.com/AneeshVRao/ContextCraft/blob/main/BENCHMARK.md).
 
 ---
 
