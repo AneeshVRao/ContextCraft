@@ -87,3 +87,22 @@ jobs:
           CONTEXTCRAFT_DATABASE_URL: postgresql://contextcraft:contextcraft@localhost:5432/contextcraft
           CONTEXTCRAFT_OPENAI_API_KEY: ""
         run: pytest -v --tb=short
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build sdist and wheel (wheel is built from the sdist)
+        run: pip install build twine && python -m build && twine check dist/*
+
+      - name: Sdist holds only the allowlist
+        run: python scripts/check_sdist.py dist/*.tar.gz
+
+      - name: Wheel installs and the CLI runs
+        run: pip install dist/*.whl && contextcraft --help

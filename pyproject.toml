@@ -53,6 +53,11 @@ contextcraft = "contextcraft.cli.main:app"
 [tool.hatch.build.targets.wheel]
 packages = ["src/contextcraft"]
 
+# An allowlist: without it the sdist takes every file git doesn't ignore, including untracked
+# local notes (0.4.0 shipped them). Keep in step with ALLOWED in scripts/check_sdist.py.
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "tests", "CHANGELOG.md", "BENCHMARK.md", ".env.example", "LICENSE"]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 100
