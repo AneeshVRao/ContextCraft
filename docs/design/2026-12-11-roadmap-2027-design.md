@@ -134,10 +134,12 @@ Design (my calls, with reasons):
 - **Embedding fingerprint.** On a fingerprint mismatch, phase 1 drops old vectors (as a full
   re-embed does today) and records the new fingerprint, so vectors from two models never mix
   in one repo.
-- **Partial state is derived, not stored.** embedded = non-empty chunks with a vector;
-  total = non-empty chunks. No migration. Empty-content chunks are excluded, because they are
-  never embedded and would otherwise show "partial" forever.
-- **Surfaces.** `status` gets an "Embedded" column (`3,000 / 5,581 (54%)`). `ask` and
+- **Partial state is derived, not stored.** embedded = chunks with a vector; total = all
+  chunks. No migration. Empty-content chunks need no exclusion: the Gemini embedder gives them
+  an all-zero vector without an API call. pgvector's cosine distance to a zero vector is NaN,
+  which Postgres sorts after every number, so such a chunk never outranks a real one in
+  vector search (pinned by a test).
+- **Surfaces.** `status` gets an "Embedded" column (`3,000 / 5,581 (53%)`, floored). `ask` and
   `POST /ask` warn (a `warning` event, like the stale-embedding warning) when a searched repo
   is partial. Vector search already skips NULL rows, so answers still work, with weaker
   recall. The eval exits 1 on a partial repo.
@@ -474,3 +476,6 @@ floor applies and M1 moves a week; M5 and M6 are the buffer.
     len/4 token estimate.
   - Branch workflow: milestone PRs target `next`, and `main` stays at 0.4.1 until the final
     PR. Added: PyPI publishes only from a commit on `main`.
+- 2026-12-11 (M1a): empty chunks are not excluded from the progress counts (they get a zero
+  vector without an API call, and rank last in vector search); the status percentage is
+  floored.

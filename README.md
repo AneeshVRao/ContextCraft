@@ -163,6 +163,7 @@ contextcraft index ./my-project --incremental     # only changed files
 contextcraft index ./my-project --skip-git        # skip blame/history
 contextcraft index ./my-project --skip-embeddings # parse and store; keeps stored vectors
 contextcraft index ./my-project --re-embed        # embed everything again, ignoring stored vectors
+contextcraft index ./big-repo --embed-limit 950   # embed at most 950 new chunks, save progress; run again tomorrow
 ```
 
 Re-indexing embeds only chunks whose content is not already embedded for the repo,
@@ -170,6 +171,12 @@ so a re-index with no code changes makes no embedding requests. When the embeddi
 model or provider changes, the next index re-embeds the whole repo on its own (and
 `--incremental` becomes a full index). `--incremental` reads the git diff since the last
 index, so it also drops chunks of deleted and renamed files.
+
+A repo too large for one day's embedding quota can be indexed over several days with
+`--embed-limit`: each run stores every chunk, then embeds up to N of the missing ones and
+commits every batch of 100 as it goes, so hitting the quota keeps the batches already done.
+While a repo is only partly embedded, `contextcraft status` shows the progress and `ask`
+warns that vector search sees only the embedded chunks.
 
 ### `contextcraft ask "question"`
 

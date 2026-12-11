@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Multi-day indexing** — `contextcraft index --embed-limit N` stores every chunk, then embeds at most N chunks that have no vector yet, committing each batch (`CONTEXTCRAFT_EMBEDDING_BATCH_SIZE`, default 100) on its own. A run stopped by the daily quota or an error keeps the batches already committed; run the same command the next day to continue. `contextcraft status` shows embedding progress per repo, `ask` and `POST /ask` warn while a searched repo is partly embedded, and the eval refuses to run on one.
+
 ## [0.4.1] — 2026-12-11
 
 ### Fixed
