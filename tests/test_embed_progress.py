@@ -13,7 +13,7 @@ from rich.console import Console
 import contextcraft.cli.main as cli
 from contextcraft.config import settings
 from contextcraft.db import chunks_repo, connection
-from contextcraft.embeddings.base import partial_embedding_warning
+from contextcraft.embeddings.base import embedding_warnings, partial_embedding_warning
 from contextcraft.models import Repository
 from contextcraft.search.hybrid import _search_one_repo
 
@@ -140,3 +140,14 @@ async def test_eval_refuses_a_partially_embedded_repo(monkeypatch: pytest.Monkey
     with pytest.raises(SystemExit) as exc:
         await run_eval.run_evaluation()
     assert exc.value.code == 1
+
+
+def test_stale_and_partial_repo_gets_one_consistent_command() -> None:
+    both = _repo(3000, 5581)  # no fingerprint stored: stale too
+    w = embedding_warnings([both, Repository(name="other", local_path="/o")])
+    assert w is not None
+    # Both halves give the resumable command; a plain full index would waste a day's quota.
+    assert w.count("contextcraft index /r --embed-limit 950") == 2
+    assert "contextcraft index /o." in w
+    assert "contextcraft index /r;" not in w
+    assert ". fastapi: 3,000/5,581" in w
