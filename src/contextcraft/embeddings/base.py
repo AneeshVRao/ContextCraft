@@ -45,7 +45,8 @@ def stale_embedding_warning(repos: Iterable[Repository]) -> str | None:
     return (
         "; ".join(reasons)
         + ", so vector search is unreliable. Re-embed with: "
-        + "; ".join(f"contextcraft index {_quoted(r.local_path)}" for r in stale)
+        + "; ".join(_index_command(r) for r in stale)
+        + "."
     )
 
 
@@ -54,8 +55,7 @@ def partial_embedding_warning(repos: Iterable[Repository]) -> str | None:
     return (
         "; ".join(
             f"{r.name}: {r.embedded_chunks:,}/{r.chunk_count:,} chunks embedded, so vector search"
-            f" sees only those. Continue with: contextcraft index {_quoted(r.local_path)}"
-            " --embed-limit 950"
+            f" sees only those. Continue with: {_index_command(r)}."
             for r in repos
             if r.is_partially_embedded
         )
@@ -70,9 +70,13 @@ def embedding_warnings(repos: Iterable[Repository]) -> str | None:
     return " ".join(found) or None
 
 
-def _quoted(path: str) -> str:
-    """Quote a path with spaces so the command pastes into PowerShell or bash."""
-    return f'"{path}"' if any(c.isspace() for c in path) else path
+def _index_command(repo: Repository) -> str:
+    """The command that (re-)embeds *repo*: resumable once it is partly embedded, since a
+    plain full index of a large repo would hit the daily quota and keep nothing."""
+    path = repo.local_path
+    quoted = f'"{path}"' if any(c.isspace() for c in path) else path
+    limit = " --embed-limit 950" if repo.is_partially_embedded else ""
+    return f"contextcraft index {quoted}{limit}"
 
 
 class EmbeddingQuotaExhaustedError(RuntimeError):

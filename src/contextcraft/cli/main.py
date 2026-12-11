@@ -222,6 +222,13 @@ def index(
     if embed_limit is not None and skip_embeddings:
         console.print("[red]Error:[/red] --embed-limit cannot be combined with --skip-embeddings")
         raise typer.Exit(1)
+    if embed_limit is not None and re_embed:
+        # --re-embed would reset every vector on each run, so progress would never pass N.
+        console.print(
+            "[red]Error:[/red] --embed-limit cannot be combined with --re-embed; a model "
+            "change is detected on its own, so --embed-limit alone re-embeds across runs"
+        )
+        raise typer.Exit(1)
     try:
         resolved = validate_repo_path(Path(repo_path))
     except ValueError as exc:
@@ -235,7 +242,9 @@ def index(
                 resolved, incremental, skip_embeddings, skip_git, re_embed, embed_limit
             )
         except EmbeddingQuotaExhaustedError as e:
-            console.print(f"  [red]✗ {e}[/red]")
+            # With --embed-limit, _embed_missing has already said what was saved.
+            if embed_limit is None:
+                console.print(f"  [red]✗ {e}[/red]")
             raise typer.Exit(1) from e
         finally:
             await close_pool()
@@ -495,18 +504,33 @@ async def _embed_missing(repo_id: UUID, limit: int) -> None:
     todo = await chunks_repo.get_unembedded(repo_id, limit)
     embedder = _get_embedder()
     batch_size = settings.embedding_batch_size
-    console.print(f"  Embedding {len(todo)} chunks (--embed-limit {limit})…")
     try:
-        for i in range(0, len(todo), batch_size):
-            batch = todo[i : i + batch_size]
-            vectors = await embedder.embed([text for _, text in batch])
-            by_hash = dict(zip([h for h, _ in batch], vectors, strict=True))
-            await chunks_repo.set_embeddings_by_hash(repo_id, by_hash)
-    except BaseException:
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            MofNCompleteColumn(),
+            TimeElapsedColumn(),
+            console=console,
+        ) as progress:
+            task = progress.add_task(f"Embedding (--embed-limit {limit})…", total=len(todo))
+            for i in range(0, len(todo), batch_size):
+                batch = todo[i : i + batch_size]
+                vectors = await embedder.embed([text for _, text in batch])
+                by_hash = dict(zip([h for h, _ in batch], vectors, strict=True))
+                await chunks_repo.set_embeddings_by_hash(repo_id, by_hash)
+                progress.advance(task, len(batch))
+    except BaseException as e:
         embedded, total = await chunks_repo.embedding_progress(repo_id)
+        # The quota error's own text says "old index kept", which is not true here.
+        what, then = (
+            ("Daily embedding quota exhausted", "after the quota resets (midnight Pacific)")
+            if isinstance(e, EmbeddingQuotaExhaustedError)
+            else (str(e) or type(e).__name__, "to continue")
+        )
         console.print(
-            f"  [yellow]Embedded {embedded:,}/{total:,} chunks; run the same command after "
-            "the quota resets (midnight Pacific)[/yellow]"
+            f"  [yellow]✗ {what}. Embedded {embedded:,}/{total:,} chunks; progress saved; "
+            f"run the same command {then}[/yellow]"
         )
         raise
     embedded, total = await chunks_repo.embedding_progress(repo_id)

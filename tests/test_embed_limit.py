@@ -10,6 +10,7 @@ from typing import Any
 import asyncpg
 import pytest
 import typer
+from rich.console import Console
 from typer.testing import CliRunner
 
 import contextcraft.cli.main as cli
@@ -253,7 +254,11 @@ def test_embed_limit_rejects_bad_values(tmp_path: Path, monkeypatch: pytest.Monk
 
     monkeypatch.setattr(cli, "run_migrations", no_db)
     runner = CliRunner()
-    for args in (["--embed-limit", "0"], ["--embed-limit", "5", "--skip-embeddings"]):
+    for args in (
+        ["--embed-limit", "0"],
+        ["--embed-limit", "5", "--skip-embeddings"],
+        ["--embed-limit", "5", "--re-embed"],  # would reset every vector each day
+    ):
         result = runner.invoke(cli.app, ["index", str(tmp_path), *args])
         assert result.exit_code != 0, args
         assert "embed-limit" in result.output, args
@@ -266,3 +271,36 @@ async def test_embed_limit_without_a_key_stops_before_writing(
     with pytest.raises(typer.Exit):
         await _index(big, monkeypatch, embed_limit=5)
     assert await chunks_repo.get_repository_by_path(str(big)) is None
+
+
+def test_quota_stop_with_embed_limit_says_progress_is_saved(
+    big: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    emb = _Embedder(
+        fail_on_call=2,
+        error=EmbeddingQuotaExhaustedError(
+            "Gemini daily embedding quota exhausted, resets at midnight Pacific; old index kept"
+        ),
+    )
+    monkeypatch.setattr(cli, "_get_embedder", lambda: emb)
+    out = Console(record=True, width=200)
+    monkeypatch.setattr(cli, "console", out)
+    result = CliRunner().invoke(cli.app, ["index", str(big), "--skip-git", "--embed-limit", "10"])
+    text = out.export_text()
+    assert result.exit_code == 1
+    assert "old index kept" not in text
+    assert "Embedded 5/25 chunks; progress saved" in text
+    assert "quota resets (midnight Pacific)" in text
+
+
+async def test_other_error_with_embed_limit_does_not_blame_the_quota(
+    big: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = Console(record=True, width=200)
+    monkeypatch.setattr(cli, "console", out)
+    emb = _Embedder(fail_on_call=1, error=RuntimeError("network"))
+    with pytest.raises(RuntimeError):
+        await _index(big, monkeypatch, emb, embed_limit=10)
+    text = out.export_text()
+    assert "Embedded 0/25 chunks; progress saved" in text
+    assert "quota" not in text
