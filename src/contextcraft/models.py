@@ -161,6 +161,12 @@ class Repository(BaseModel):
     chunk_count: int = 0
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     embedding_fingerprint: str | None = None  # embeddings.base.embedding_fingerprint()
+    embedded_chunks: int | None = None  # chunks with a vector; None = not loaded
+
+    @property
+    def is_partially_embedded(self) -> bool:
+        """True while an ``index --embed-limit`` run has embedded only some chunks."""
+        return self.embedded_chunks is not None and self.embedded_chunks < self.chunk_count
 
 
 class SearchResult(BaseModel):

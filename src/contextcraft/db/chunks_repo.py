@@ -85,7 +85,11 @@ async def get_repository(repo_id: UUID) -> Repository | None:
 async def list_repositories() -> list[Repository]:
     """Return all indexed repositories."""
     pool = await get_pool()
-    rows = await pool.fetch("SELECT * FROM repositories ORDER BY name")
+    rows = await pool.fetch(
+        "SELECT r.*, (SELECT count(*) FROM code_chunks c"
+        " WHERE c.repo_id = r.id AND c.embedding IS NOT NULL) AS embedded_chunks"
+        " FROM repositories r ORDER BY r.name"
+    )
     return [_row_to_repository(r) for r in rows]
 
 
@@ -245,6 +249,7 @@ def _row_to_repository(row: asyncpg.Record) -> Repository:
         chunk_count=row["chunk_count"],
         created_at=row["created_at"],
         embedding_fingerprint=row["embedding_fingerprint"],
+        embedded_chunks=row.get("embedded_chunks"),
     )
 
 
