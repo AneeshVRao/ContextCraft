@@ -206,7 +206,6 @@ async def run_evaluation(
 
 
 if __name__ == "__main__":
-
     use_rerank = "--rerank" in sys.argv
     use_deps = "--deps" in sys.argv
     runs_arg = 3
