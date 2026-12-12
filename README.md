@@ -383,8 +383,10 @@ trusted publishing (no stored token) and creates a GitHub Release from the CHANG
 2. Merge `next` into `main`.
 3. Tag `main` and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-A final tag must match both version lines and point at a commit on `main`, or nothing is
-published. A release candidate tag (`vX.Y.ZrcN`, cut from `next`) goes to TestPyPI instead,
+A final tag must match both version lines and point at a commit on `main`, or the workflow
+publishes nothing. (That check runs from the tagged commit's own workflow file, so it guards
+against mistakes; the `pypi` environment's required reviewer and a `v*` tag ruleset guard
+against anyone else who can push tags.) A release candidate tag (`vX.Y.ZrcN`, cut from `next`) goes to TestPyPI instead,
 with that version set only inside the workflow and the `[Unreleased]` notes.
 
 ---

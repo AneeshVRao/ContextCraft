@@ -1,7 +1,9 @@
 # Pushing a tag releases: vX.Y.Z → PyPI (only from a commit on main), vX.Y.ZrcN → TestPyPI.
 # Publishing uses trusted publishing (OIDC): no token is stored. One-time setup: GitHub
 # environments `pypi` and `testpypi`, and a trusted publisher on pypi.org / test.pypi.org
-# naming this workflow (release.yml) and that environment.
+# naming this workflow (release.yml) and that environment. The main-only check below runs
+# from the tagged commit's own copy of this file, so it stops mistakes, not someone who can
+# push tags: protect the `pypi` environment (required reviewer) and `v*` tags (a ruleset).
 name: Release
 
 on:
@@ -62,6 +64,7 @@ jobs:
           name: notes
           path: notes.md
 
+  # The OIDC token here can publish: the action is pinned to a commit (v1.14.3).
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -76,13 +79,13 @@ jobs:
 
       - name: Publish to TestPyPI
         if: needs.build.outputs.prerelease == 'true'
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           repository-url: https://test.pypi.org/legacy/
 
       - name: Publish to PyPI
         if: needs.build.outputs.prerelease == 'false'
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   release:
     needs: [build, publish]

@@ -58,7 +58,10 @@ def test_publish_routes_by_prerelease() -> None:
         "${{ needs.build.outputs.prerelease == 'true' && 'testpypi' || 'pypi' }}"
     )
     uploads = [s for s in publish["steps"] if "gh-action-pypi-publish" in s.get("uses", "")]
-    assert {s["uses"] for s in uploads} == {"pypa/gh-action-pypi-publish@release/v1"}
+    # Pinned to a commit: this job holds the OIDC token that can publish.
+    assert {s["uses"] for s in uploads} == {
+        "pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086"
+    }
     by_if = {s["if"]: s.get("with", {}) for s in uploads}
     assert by_if == {
         "needs.build.outputs.prerelease == 'true'": {
