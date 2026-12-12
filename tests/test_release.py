@@ -112,3 +112,17 @@ def test_prepare_final_refuses_a_version_mismatch(
 def _project_version() -> str:
     line = next(x for x in PYPROJECT.splitlines() if x.startswith("version = "))
     return line.split('"')[1]
+
+
+def test_prepare_rc_fails_if_a_version_line_was_not_rewritten(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """If a version line changes format, the rc must not quietly build the old version."""
+    (tmp_path / "src" / "contextcraft").mkdir(parents=True)
+    (tmp_path / "pyproject.toml").write_text(
+        PYPROJECT.replace('version = "', 'version="', 1), encoding="utf-8", newline="\n"
+    )
+    shutil.copy(ROOT / "src/contextcraft/config.py", tmp_path / "src/contextcraft/config.py")
+    shutil.copy(ROOT / "CHANGELOG.md", tmp_path / "CHANGELOG.md")
+    assert release.main(["prepare", "v9.9.9rc1"], root=tmp_path) == 1
+    assert "pyproject.toml" in capsys.readouterr().err

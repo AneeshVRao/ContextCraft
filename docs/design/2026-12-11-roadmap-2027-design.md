@@ -193,8 +193,10 @@ Design (my calls):
   the job summary. No third-party coverage service (no extra token or account). The README
   states the number; a badge is out of scope.
 - **Owner's manual steps** (listed in the PR): create the `pypi` and `testpypi` environments
-  on GitHub, and add a trusted ("pending") publisher on pypi.org and test.pypi.org naming
-  `release.yml` and the environment. Then push `v0.4.2rc1`.
+  on GitHub (the `pypi` one with a required reviewer), add a `v*` tag ruleset, and add a
+  trusted publisher naming `release.yml` and the environment: on pypi.org under the existing
+  project's Publishing settings, on test.pypi.org as a "pending" publisher if the project
+  does not exist there yet. Then push `v0.4.2rc1`.
 - **As built (M2):** tag logic is in `scripts/release.py` (`prepare TAG`: tag check, version
   check or rc version write, `notes.md`), unit-tested; `release.yml` jobs are `test` (reuses
   `ci.yml`) → `build` (final tags: `git merge-base --is-ancestor` against `origin/main`) →

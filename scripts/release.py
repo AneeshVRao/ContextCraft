@@ -70,8 +70,9 @@ def main(argv: list[str], root: Path = REPO_ROOT) -> int:
         config = config_path.read_text(encoding="utf-8")
         if prerelease:
             pyproject, config = with_version(pyproject, config, version)
-        else:
-            check_version(version, pyproject, config)
+        # For an rc this proves the rewrite took: a version line in another format would
+        # otherwise build and upload the old version under the rc's name.
+        check_version(version, pyproject, config)
         body = notes(
             (root / "CHANGELOG.md").read_text(encoding="utf-8"), None if prerelease else version
         )
