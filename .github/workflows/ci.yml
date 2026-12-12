@@ -5,6 +5,8 @@ on:
     branches: [main, next]
   pull_request:
     branches: [main, next]
+  # release.yml runs these same checks before it publishes.
+  workflow_call:
 
 jobs:
   lint:
@@ -86,7 +88,12 @@ jobs:
         env:
           CONTEXTCRAFT_DATABASE_URL: postgresql://contextcraft:contextcraft@localhost:5432/contextcraft
           CONTEXTCRAFT_OPENAI_API_KEY: ""
-        run: pytest -v --tb=short
+        run: pytest -v --tb=short --cov=contextcraft --cov-report=term-missing
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          echo "Coverage of src/ (Python ${{ matrix.python-version }}): $(coverage report --format=total)%" >> "$GITHUB_STEP_SUMMARY"
 
   package:
     runs-on: ubuntu-latest
