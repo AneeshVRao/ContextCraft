@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import asyncpg
+import click
 import pytest
 import typer
 from rich.console import Console
@@ -261,7 +262,9 @@ def test_embed_limit_rejects_bad_values(tmp_path: Path, monkeypatch: pytest.Monk
     ):
         result = runner.invoke(cli.app, ["index", str(tmp_path), *args])
         assert result.exit_code != 0, args
-        assert "embed-limit" in result.output, args
+        # unstyle: on CI (GITHUB_ACTIONS) Typer forces color, and Rich puts ANSI codes
+        # inside "--embed-limit"; compare the text a user reads.
+        assert "embed-limit" in click.unstyle(result.output), args
 
 
 async def test_embed_limit_without_a_key_stops_before_writing(
