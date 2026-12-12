@@ -369,6 +369,24 @@ ruff format src/ tests/
 ruff check --fix src/ tests/
 ```
 
+CI also measures test coverage of `src/` (`pytest --cov=contextcraft`) and shows the total in
+each run's summary; it was 78% when this was written.
+
+### Releasing
+
+Releases are made by pushing a tag; `.github/workflows/release.yml` runs the full CI suite,
+builds, checks the package (`twine check`, `scripts/check_sdist.py`), publishes with PyPI
+trusted publishing (no stored token) and creates a GitHub Release from the CHANGELOG section.
+
+1. On `next`: set the version in `pyproject.toml` and `src/contextcraft/config.py`, and move
+   the CHANGELOG `[Unreleased]` entries to a dated `## [X.Y.Z]` section.
+2. Merge `next` into `main`.
+3. Tag `main` and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+A final tag must match both version lines and point at a commit on `main`, or nothing is
+published. A release candidate tag (`vX.Y.ZrcN`, cut from `next`) goes to TestPyPI instead,
+with that version set only inside the workflow and the `[Unreleased]` notes.
+
 ---
 
 ## Project structure

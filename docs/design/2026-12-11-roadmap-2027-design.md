@@ -195,6 +195,11 @@ Design (my calls):
 - **Owner's manual steps** (listed in the PR): create the `pypi` and `testpypi` environments
   on GitHub, and add a trusted ("pending") publisher on pypi.org and test.pypi.org naming
   `release.yml` and the environment. Then push `v0.4.2rc1`.
+- **As built (M2):** tag logic is in `scripts/release.py` (`prepare TAG`: tag check, version
+  check or rc version write, `notes.md`), unit-tested; `release.yml` jobs are `test` (reuses
+  `ci.yml`) → `build` (final tags: `git merge-base --is-ancestor` against `origin/main`) →
+  `publish` (environment chosen by the prerelease flag) → `release`. Coverage was 78% when
+  added. rc tags are not restricted to `next`; only final tags are checked.
 
 ### M1b. Evaluation harness v2 and the frozen question set
 
@@ -479,3 +484,4 @@ floor applies and M1 moves a week; M5 and M6 are the buffer.
 - 2026-12-11 (M1a): empty chunks are not excluded from the progress counts (they get a zero
   vector without an API call, and rank last in vector search); the status percentage is
   floored.
+- 2026-12-12 (M2): as-built note; rc tags are not restricted to commits on `next`.
