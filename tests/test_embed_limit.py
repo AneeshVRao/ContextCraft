@@ -181,7 +181,10 @@ async def test_embed_limit_quota_stop_on_day_2_of_3(
     await _index(big, monkeypatch, embed_limit=100)  # day 3
     assert await _progress(big) == (25, 25)
     assert all(v == vector(content)[0] for content, v in await _rows(big))
-    assert partial_embedding_warning(await chunks_repo.list_repositories()) is None
+    # Only this test's repo: the DB may hold other, partly embedded repos.
+    mine = [r for r in await chunks_repo.list_repositories() if r.local_path == str(big)]
+    assert len(mine) == 1
+    assert partial_embedding_warning(mine) is None
 
 
 async def test_embed_limit_other_error_mid_batch_keeps_earlier_batches(
