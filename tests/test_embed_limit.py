@@ -11,6 +11,7 @@ import asyncpg
 import click
 import pytest
 import typer
+from google.genai import errors
 from rich.console import Console
 from typer.testing import CliRunner
 
@@ -310,3 +311,45 @@ async def test_other_error_with_embed_limit_does_not_blame_the_quota(
     text = out.export_text()
     assert "Embedded 0/25 chunks; progress saved" in text
     assert "quota" not in text
+
+
+def _token_429() -> errors.ClientError:
+    """The 429 of 2026-12-21, whose text is a multi-line message plus the whole JSON body."""
+    message = "You exceeded your current quota [see docs].\n* Quota exceeded for metric: x"
+    return errors.ClientError(
+        429,
+        {"error": {"code": 429, "message": message, "status": "RESOURCE_EXHAUSTED", "details": []}},
+    )
+
+
+@pytest.mark.parametrize("limit", [["--embed-limit", "10"], []])
+def test_an_escaping_error_is_one_line_without_a_traceback(
+    big: Path, monkeypatch: pytest.MonkeyPatch, limit: list[str]
+) -> None:
+    out = Console(record=True, width=80)
+    monkeypatch.setattr(cli, "console", out)
+    emb = _Embedder(fail_on_call=1, error=_token_429())
+    monkeypatch.setattr(cli, "_get_embedder", lambda: emb)
+    result = CliRunner().invoke(cli.app, ["index", str(big), "--skip-git", *limit])
+    text = out.export_text()
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)  # not the ClientError: no traceback
+    lines = [line.strip() for line in text.splitlines()]
+    assert "✗ 429 RESOURCE_EXHAUSTED: You exceeded your current quota [see docs]." in lines
+    assert "Quota exceeded for metric" not in text and "Traceback" not in text
+    assert ("Embedded 0/25 chunks; progress saved" in text) is bool(limit)
+
+
+def test_an_error_before_embedding_is_one_line_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def down() -> None:
+        raise OSError("Connect call failed")
+
+    out = Console(record=True, width=80)
+    monkeypatch.setattr(cli, "console", out)
+    monkeypatch.setattr(cli, "run_migrations", down)
+    result = CliRunner().invoke(cli.app, ["index", str(tmp_path)])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "✗ OSError: Connect call failed" in out.export_text()

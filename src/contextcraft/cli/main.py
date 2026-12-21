@@ -77,11 +77,20 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)-8s %(name)s — %(message)s",
     datefmt="%H:%M:%S",
 )
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _one_line(error: Exception) -> str:
+    """The first line of an error, without the JSON body that API errors append."""
+    status = getattr(error, "status", None)  # google-genai: code, status, message
+    label = f"{getattr(error, 'code', '')} {status}" if status else type(error).__name__
+    text = str(getattr(error, "message", None) or error).strip()
+    return f"{label}: {text.splitlines()[0][:300]}" if text else label
 
 
 def _collect_files(repo_path: Path) -> list[Path]:
@@ -245,6 +254,12 @@ def index(
             # With --embed-limit, _embed_missing has already said what was saved.
             if embed_limit is None:
                 console.print(f"  [red]✗ {e}[/red]")
+            raise typer.Exit(1) from e
+        except typer.Exit:
+            raise
+        except Exception as e:
+            logger.debug("Indexing failed", exc_info=True)
+            console.print(f"  [red]✗ {escape(_one_line(e))}[/red]", soft_wrap=True)
             raise typer.Exit(1) from e
         finally:
             await close_pool()
@@ -526,7 +541,7 @@ async def _embed_missing(repo_id: UUID, limit: int) -> None:
         what, then = (
             ("Daily embedding quota exhausted", "after the quota resets (midnight Pacific)")
             if isinstance(e, EmbeddingQuotaExhaustedError)
-            else (str(e) or type(e).__name__, "to continue")
+            else ("Embedding stopped", "to continue")
         )
         console.print(
             f"  [yellow]✗ {what}. Embedded {embedded:,}/{total:,} chunks; progress saved; "
