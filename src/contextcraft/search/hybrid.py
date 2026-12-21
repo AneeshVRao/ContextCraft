@@ -10,6 +10,7 @@ Can also execute the fused query entirely in SQL for maximum efficiency.
 from __future__ import annotations
 
 import logging
+from typing import Any, Literal
 from uuid import UUID
 
 from contextcraft.config import settings
@@ -21,6 +22,9 @@ logger = logging.getLogger(__name__)
 
 RRF_K = 60  # Standard RRF constant
 
+# Both arms fused (the product), or one arm alone (baselines for the eval).
+SearchMode = Literal["hybrid", "vector", "fts"]
+
 
 async def _search_one_repo(
     query_embedding: list[float],
@@ -28,16 +32,23 @@ async def _search_one_repo(
     repo_id: UUID,
     top_k: int = 10,
     test_penalty: float = 1.0,
+    mode: SearchMode = "hybrid",
+    path_prefix: str | None = None,
 ) -> list[SearchResult]:
     """Execute the full RRF query in a single SQL statement for one repo.
 
     Test-file chunks (``is_test``) get their RRF score multiplied by *test_penalty*.
+    *mode* drops one arm; *path_prefix* keeps only chunks whose path starts with it.
     """
     pool = await get_pool()
     vec_str = "[" + ",".join(str(v) for v in query_embedding) + "]"
 
-    rows = await pool.fetch(
-        """
+    # Fixed fragments only, empty by default so the product's query stays as it is.
+    in_folder = "" if path_prefix is None else "AND starts_with(file_path, $6)"
+    vector_filter = in_folder if mode != "fts" else "AND FALSE"
+    fts_filter = in_folder if mode != "vector" else "AND FALSE"
+
+    sql = f"""
         WITH vector_results AS (
             SELECT id,
                    ROW_NUMBER() OVER (
@@ -46,6 +57,7 @@ async def _search_one_repo(
             FROM code_chunks
             WHERE repo_id = $2
               AND embedding IS NOT NULL
+              {vector_filter}
             ORDER BY embedding <=> $1::vector
             LIMIT 60
         ),
@@ -61,6 +73,7 @@ async def _search_one_repo(
             WHERE repo_id = $2
               AND to_tsvector('english', content)
                   @@ plainto_tsquery('english', $3)
+              {fts_filter}
             ORDER BY rank
             LIMIT 60
         ),
@@ -80,13 +93,16 @@ async def _search_one_repo(
         SELECT * FROM weighted
         ORDER BY score DESC, id ASC
         LIMIT $4
-        """,
-        vec_str,
-        repo_id,
-        query_text,
-        top_k,
-        test_penalty,
-    )
+        """
+    args: list[Any] = [vec_str, repo_id, query_text, top_k, test_penalty]
+    if path_prefix is None:
+        rows = await pool.fetch(sql, *args)
+    else:
+        async with pool.acquire() as conn, conn.transaction():
+            # HNSW filters after picking its ~40 candidates, so a folder could come back
+            # nearly empty. Scan the repo exactly instead.
+            await conn.execute("SET LOCAL enable_indexscan = off")
+            rows = await conn.fetch(sql, *args, path_prefix)
 
     results: list[SearchResult] = []
     for rank_idx, row in enumerate(rows, start=1):
@@ -123,6 +139,8 @@ async def hybrid_search(
     repo_ids: list[UUID],
     top_k: int = 10,
     include_tests: bool = False,
+    mode: SearchMode = "hybrid",
+    path_prefix: str | None = None,
 ) -> list[SearchResult]:
     """Run hybrid vector + BM25 search with per-repo RRF fusion.
 
@@ -142,6 +160,11 @@ async def hybrid_search(
     include_tests:
         Rank test-file chunks like any other instead of applying
         ``settings.test_chunk_penalty``.
+    mode:
+        ``"vector"`` or ``"fts"`` ranks by that arm alone; ``"hybrid"`` fuses both.
+    path_prefix:
+        Search only files whose path starts with this (e.g. ``"src/"``), exactly
+        rather than through the approximate vector index.
 
     Returns
     -------
@@ -160,6 +183,8 @@ async def hybrid_search(
             repo_id=repo_id,
             top_k=top_k,  # fetch full top_k per repo so we have enough candidates
             test_penalty=1.0 if include_tests else settings.test_chunk_penalty,
+            mode=mode,
+            path_prefix=path_prefix,
         )
         all_results.extend(repo_results)
 
