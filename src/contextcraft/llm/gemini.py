@@ -46,7 +46,7 @@ class GeminiLLM(BaseLLM):
                 temperature=0.1,
             ),
         )
-        return str(response.text)
+        return response.text or ""  # None when the reply was blocked
 
     async def stream(self, system_prompt: str, user_message: str) -> AsyncIterator[str]:
         """Yield response tokens as they arrive.
