@@ -41,6 +41,10 @@ class Question(BaseModel):
             raise ValueError("use / in file paths")
         return self
 
+    def is_under(self, folder: str) -> bool:
+        """Whether every expected location is in *folder* (the library-only slice)."""
+        return all(loc.file.startswith(folder) for loc in self.expected)
+
 
 class Corpus(BaseModel):
     """The indexed repository the questions are about."""
