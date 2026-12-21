@@ -299,3 +299,29 @@ async def test_daily_quota_wins_over_a_per_minute_violation(clock: _Clock) -> No
     with pytest.raises(EmbeddingQuotaExhaustedError):
         await emb.embed(["a", "b"])
     assert len(sent) == 1
+
+
+@pytest.mark.parametrize(
+    "other", [errors.ServerError(503, {"error": {"message": "overloaded"}}), ConnectionError("x")]
+)
+async def test_per_minute_429s_do_not_use_up_the_tries_for_other_errors(
+    clock: _Clock, other: Exception
+) -> None:
+    minute = _429(TOKENS_PER_MINUTE, "0s")
+    emb, sent = _timed_embedder(clock, {1: minute, 2: minute, 3: minute, 4: other, 5: other})
+    assert await emb.embed(["a"]) == [[0.5] * 1536]
+    assert len(sent) == 6
+
+
+async def test_a_request_already_waiting_for_the_window_honours_a_later_pause(
+    clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gemini.settings, "embedding_tokens_per_minute", 1000)
+    window = gemini._TokenWindow()
+    await window.reserve("x" * 3600)
+    start = clock.now
+    waiting = asyncio.create_task(window.reserve("x" * 3600))  # would go at start + 60
+    await asyncio.sleep(30)
+    window.back_off(200)
+    await waiting
+    assert clock.now - start >= 230
