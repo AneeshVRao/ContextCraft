@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     embedding_model: str = "gemini-embedding-2"  # Gemini default
     embedding_batch_size: int = 100
     embedding_max_concurrent: int = 5
+    # Gemini: estimated tokens sent in any 60 s. Free tier: 30,000, minus a 10% margin.
+    embedding_tokens_per_minute: int = Field(default=27_000, gt=0)
 
     # --- LLM -------------------------------------------------------------
     llm_provider: str = "gemini"  # "openai" | "anthropic" | "ollama" | "gemini"

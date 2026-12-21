@@ -233,6 +233,7 @@ All settings use the `CONTEXTCRAFT_` prefix. Full list in `.env.example`.
 | `CONTEXTCRAFT_ANTHROPIC_MODEL` | `claude-sonnet-5-5` | Anthropic LLM model |
 | `CONTEXTCRAFT_EMBEDDING_MODEL` | `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) | Leave unset to use the provider's default. After a change, the next `index` re-embeds every chunk (each repo stores which model made its vectors), and `ask` warns until it has |
 | `CONTEXTCRAFT_EMBEDDING_PROVIDER` | `gemini` | `gemini` or `openai` |
+| `CONTEXTCRAFT_EMBEDDING_TOKENS_PER_MINUTE` | `27000` | Gemini embeddings: estimated tokens sent in any 60 seconds (90% of the free tier's 30,000). Raise it on a paid tier to index faster |
 | `CONTEXTCRAFT_LLM_PROVIDER` | `gemini` | `gemini`, `openai`, `anthropic`, `ollama` |
 | `CONTEXTCRAFT_OPENAI_API_KEY` | — | Required when using OpenAI provider |
 | `CONTEXTCRAFT_COHERE_API_KEY` | — | Enables Cohere reranking |
