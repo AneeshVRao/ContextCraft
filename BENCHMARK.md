@@ -128,6 +128,19 @@ RRF alone has the best faithfulness at about 1.6 s lower P50.
 
 ---
 
+## FastAPI benchmark (no results yet)
+
+A larger benchmark on code this project was not built on: 60 questions about FastAPI 0.167.0. The
+method and rules are in `eval/fastapi/PROTOCOL.md`.
+
+> Questions drafted by Claude (Claude Code) from real FastAPI GitHub threads; ground truth verified
+> line by line by the author.
+
+The author's check is pending (`eval/fastapi/VERIFY.md`), and nothing is run before it is done. 44
+of the questions come from GitHub threads; the other 16 are Claude's own.
+
+---
+
 ## Reproducing
 
 These numbers are for commit `82ea2de`. Later commits change some chunks (field-group

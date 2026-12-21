@@ -10,6 +10,12 @@ What is measured, how, and the rules that keep the result honest. The code is in
 | Frozen on | not yet |
 | Freeze commit | not yet |
 
+> Questions drafted by Claude (Claude Code) from real FastAPI GitHub threads; ground truth verified
+> line by line by the author.
+
+The second half of that sentence is **pending**: it holds once every box in [`VERIFY.md`](VERIFY.md)
+is ticked. 44 of the 60 questions come from GitHub threads; the other 16 are Claude's own.
+
 ## Corpus
 
 - FastAPI 0.167.0, commit `db70c3c1a3369c2a0ae26ceb92239abaf305e17b`, from a full clone.
@@ -35,7 +41,16 @@ settings and the ContextCraft commit.
 
 ## Questions
 
-60 questions, 40 at minimum.
+60 questions, all in the `test` split.
+
+| Type | Questions | everyday | code-terms |
+|---|---|---|---|
+| where-is-it-defined | 8 | 4 | 4 |
+| how-does-it-work | 23 | 15 | 8 |
+| why-does-it-do-this | 14 | 6 | 8 |
+| what-calls-it | 7 | 0 | 7 |
+| multi-hop | 8 | 3 | 5 |
+| **Total** | **60** | **28** | **32** |
 
 - **Who writes them:** Claude (Claude Code) drafts each question, its expected locations and its
   key facts. The author then checks each one against the code, using a checklist (`VERIFY.md`).
@@ -50,7 +65,8 @@ settings and the ContextCraft commit.
 - **Skipped threads:** those whose answer isn't clearly in `fastapi/` at that commit, or is about
   Starlette or Pydantic internals.
 
-Each question lists its expected locations (file, symbol, line range) and 2-4 key facts. Any
+Each question lists its expected locations (file, symbol, line range) and 2-4 key facts. The facts
+cover only what the question asks, so a complete answer can score 1. Any
 expected location is enough, unless the question is marked `all_required`.
 
 ## What counts as a hit
@@ -185,6 +201,10 @@ between them starts that question over, with a new answer.) After the third:
 |---|---|---|---|
 | | | none so far | |
 
+One thing was looked at before the freeze, on 2026-12-22, after the questions were written: how many
+chunks contain every word of a question, which is what `fts` needs. It is none for 43 of the 60. No
+search was run and no ranking was seen, and no question was changed because of it.
+
 ## Planned before any result (M4)
 
 Splitting functions over `max_chunk_tokens` into parts was planned on 2026-12-11, before any
@@ -221,7 +241,7 @@ metric applies to all runs. It refuses results made with other questions.
 ## Known limits
 
 - **`fts` is a weak baseline.** Because every word has to match, it returns nothing for many
-  questions: 9 of the 10 own-repo questions. For those, `rrf` is the same as `vector`. The report
+  questions: 9 of the 10 own-repo questions and 43 of these 60. For those, `rrf` is the same as `vector`. The report
   counts them. Beating `fts` here says little about beating a good keyword search.
 - One repository, and ground truth drafted by one model and checked by one person.
 - The model has probably seen FastAPI in training. `closed_book` shows how much that is worth.
