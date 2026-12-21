@@ -390,3 +390,8 @@ async def test_unticked_verify_file_is_refused(indexed: list[Repository], tmp_pa
         await open_repo(QS, questions, "toylib")
     verify.write_text("- [x] fake-001\n- [X] fake-002\n", encoding="utf-8")
     assert (await open_repo(QS, questions, "toylib")) is REPO
+
+
+def test_the_protocol_quotes_the_judge_prompt_exactly() -> None:
+    protocol = (bench.EVAL / "fastapi" / "PROTOCOL.md").read_text(encoding="utf-8")
+    assert bench.JUDGE_PROMPT in protocol

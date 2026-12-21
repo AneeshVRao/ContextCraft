@@ -208,12 +208,16 @@ Design (my calls):
 Decided by the owner:
 
 - **Ground truth.**
-  - The owner writes every question and answer, using only grep, GitHub search and an IDE,
-    never ContextCraft, Gemini or Cohere.
+  - Claude (Claude Code) drafts every question, its expected locations and its key facts, using
+    only grep and reading the code at the pinned commit, never ContextCraft, Gemini, Cohere or
+    another retrieval tool. The owner then checks each one against the code with a checklist
+    (`eval/fastapi/VERIFY.md`). (Changed 2026-12-21; the owner was to write them.)
+  - At least 40 questions are based on real FastAPI GitHub issues or discussions.
   - Per question: source (GitHub issue or discussion URL, or "own"), type, phrasing
     (everyday / code-terms), and expected file(s) + symbol(s) + line ranges at the pinned SHA.
-  - Questions taken from GitHub are written in the owner's own words, with the source URL
-    stored.
+  - Questions taken from GitHub are paraphrased but keep the asker's vocabulary, with the
+    source URL stored.
+  - PROTOCOL.md and BENCHMARK.md disclose who drafted and who verified the set.
 - **Size.** Aim for 60 questions, 40 at minimum.
   - Types: where-is-it-defined, how-does-it-work, what-calls-it, why-does-it-do-this,
     multi-hop.
@@ -243,6 +247,8 @@ Design (my calls):
     be reviewed and explained in interviews). The M1b PR description has a "metrics.py
     walkthrough" section: hit@k, MRR@10, symbol hit matching and the paired bootstrap in
     plain language, each with 3 likely interviewer questions and their answers.
+  - `eval/questions.py`: the question schema and the check of the ground truth against a
+    checkout. `eval/report.py`: the tables for BENCHMARK.md.
   - `eval/bench.py`: the runner, replacing `run_eval.py`.
   - Raw per-question results go to `eval/results/<date>/*.jsonl`, committed so every number
     can be traced.
@@ -265,7 +271,7 @@ Design (my calls):
       `parent_name`, and PARTIAL chunks of it count; or
     - (module-level code only) the line ranges overlap.
   - Reason: plain line overlap would let a whole-class chunk "hit" every method question
-    and inflate scores. The owner records symbols anyway.
+    and inflate scores. The questions record symbols anyway.
 - **Metric definitions.**
   - hit@k = some expected location matched in the top k (for `all_required`: all of them).
   - MRR@10 = 1/rank of the first match, 0 if none in the top 10.
@@ -290,14 +296,16 @@ Design (my calls):
   - Each config is compared with hybrid RRF, the default, and closed-book is compared with
     RRF on answer correctness. Each config's own CI is shown too.
 - **Answer correctness** (owner's rubric, written into `PROTOCOL.md`).
-  - Each question's `answer` is a list of 2-4 key facts written by the owner.
+  - Each question's `answer` is a list of 2-4 key facts, drafted by Claude and
+    checked by the owner.
   - The judge (`gemini-3.5-flash-lite`) gets the question, the key facts and the generated
     answer, and returns, per fact, whether the answer states it correctly, plus whether the
     answer contradicts any fact. Score = facts stated correctly / number of facts, and 0 if
     the answer contradicts a fact.
   - The answerer uses the product's system prompt, unchanged. Closed-book uses the same
-    answerer with no retrieved code, so the gap shows how much of the score is the model's
-    memory of FastAPI.
+    model with no retrieved code, so the gap shows how much of the score is the model's
+    memory of FastAPI. It has its own one-line prompt: the product prompt says to use only the
+    provided code, so without code it would measure refusals.
 - **Grounded** (deterministic, no LLM): the answer names a file path present in its context,
   and any line numbers it gives fall inside a context chunk of that file. Closed-book has no
   context, so it gets no grounded score.
@@ -315,7 +323,8 @@ Design (my calls):
 - **Corpus setup.** A full clone of FastAPI at tag `0.167.0`, checked against the SHA above,
   indexed with git metadata on. `PROTOCOL.md` records the chunk count and the ContextCraft
   commit used.
-- **Freeze.** The question set and `PROTOCOL.md` are committed and merged (as part of this
+- **Freeze.** The owner has ticked every box in `VERIFY.md` (the runner refuses a set with
+  unticked boxes), and the question set and `PROTOCOL.md` are committed and merged (as part of this
   PR or a small one before the run) before any external run. The freeze commit SHA is quoted
   in BENCHMARK.md.
 
@@ -331,7 +340,8 @@ logic with fakes, and the `mode`/`path_prefix` SQL (DB-backed).
   - the table per config with CIs and the paired differences;
   - closed-book; the library-only slice;
   - per-type and per-phrasing breakdowns (descriptive only: groups are small);
-  - limitations: a single repo, one author of the ground truth, the judge being the same
+  - limitations: a single repo, ground truth drafted by one model and checked by one
+    person, the judge being the same
     model as the answerer, ts_rank vs BM25, and how ties are ordered.
 - The README results come only from BENCHMARK.md, and land on `main` in the final
   `next` → `main` PR.
@@ -435,14 +445,14 @@ Design (my calls):
 
 | Week | Dates | Work | Owner's time |
 |---|---|---|---|
-| 1 | Dec 14-20 | M1a PR; indexing days 1-6 start after merge; M2 PR | write questions |
-| 2 | Dec 21-27 | M1b PR; trusted publisher setup; rc tag test | finish and freeze questions |
+| 1 | Dec 14-20 | M1a PR; indexing days 1-6 start after merge; M2 PR | – |
+| 2 | Dec 21-27 | M1b PR; trusted publisher setup; rc tag test | check the questions, freeze the set |
 | 3 | Dec 28-Jan 3 | M1 run (retrieval day 1, LLM 2-3 days) and write-up PR | review results |
 | 4 | Jan 4-10 | M3 PR; manual Claude Code check | config check in Cursor |
 | 5 | Jan 11-17 | M4 PR; re-embed (1 day); re-run (2 days) | |
 | 6 | Jan 18-24 | M5, M6 PRs | record demo, edit DESIGN.md |
 
-Slack: the end-of-year holidays fall in weeks 2-3. If question writing slips, the 40-question
+Slack: the end-of-year holidays fall in weeks 2-3. If checking the questions slips, the 40-question
 floor applies and M1 moves a week; M5 and M6 are the buffer.
 
 ## 8. Risks
@@ -487,3 +497,7 @@ floor applies and M1 moves a week; M5 and M6 are the buffer.
   vector without an API call, and rank last in vector search); the status percentage is
   floored.
 - 2026-12-12 (M2): as-built note; rc tags are not restricted to commits on `next`.
+- 2026-12-21 (M1b): **decision change by the owner:** Claude drafts the FastAPI questions and
+  their ground truth, and the owner verifies each one, instead of the owner writing them. The set
+  is frozen only after every box in `VERIFY.md` is ticked. Also: closed-book gets its own prompt,
+  and the schema and the report have their own modules.

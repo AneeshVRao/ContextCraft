@@ -1,0 +1,168 @@
+# FastAPI benchmark protocol
+
+What is measured, how, and the rules that keep the result honest. The code is in
+[`eval/`](../README.md).
+
+**Status: not frozen.** No configuration has been run on this question set.
+
+| | |
+|---|---|
+| Frozen on | not yet |
+| Freeze commit | not yet |
+
+## Corpus
+
+- FastAPI 0.167.0, commit `db70c3c1a3369c2a0ae26ceb92239abaf305e17b`, from a full clone.
+- Everything ContextCraft indexes by default, including FastAPI's tests and doc examples. They
+  are realistic distractors.
+- **Library slice:** the same index, searched only under `fastapi/`. It shows how much the
+  distractors cost.
+
+The runner refuses to start if the index or the checkout is at another commit, or if the repo is
+not fully embedded. `meta.json` in each results folder records the chunk count, the models, the
+settings and the ContextCraft commit.
+
+## Questions
+
+60 questions, 40 at minimum.
+
+- **Who writes them:** Claude (Claude Code) drafts each question, its expected locations and its
+  key facts. The author then checks each one against the code, using a checklist (`VERIFY.md`).
+- **Sources:** at least 40 come from real FastAPI GitHub issues and discussions, with the URL
+  stored. They are paraphrased but keep the asker's vocabulary; code names the asker didn't use
+  are not added. The rest are marked `own`.
+- **Types:** where-is-it-defined, how-does-it-work, what-calls-it, why-does-it-do-this,
+  multi-hop.
+- **Phrasing:** at least 30% `everyday`, with no code identifiers. The others are `code-terms`.
+- **Ground truth:** found only by reading the code at the pinned commit and with grep. Never with
+  ContextCraft, Gemini, Cohere or another retrieval tool.
+- **Skipped threads:** those whose answer isn't clearly in `fastapi/` at that commit, or is about
+  Starlette or Pydantic internals.
+
+Each question lists its expected locations (file, symbol, line range) and 2-4 key facts. Any
+expected location is enough, unless the question is marked `all_required`.
+
+## What counts as a hit
+
+A retrieved chunk matches an expected location when the file is the same and:
+
+- **function, method or class:** the qualified name (`Class.method`) is the same and the lines
+  overlap;
+- **a piece of a split function:** the qualified name is the same;
+- **a group of fields of a class:** the class is expected and the lines overlap;
+- **module-level code:** the lines overlap.
+
+Line overlap alone is not enough for named code: a chunk of a whole class would then "hit" every
+question about its methods.
+
+## Configurations
+
+| Name | Search |
+|---|---|
+| `fts` | full-text only: Postgres `ts_rank` with the `english` configuration. This is **not BM25** |
+| `vector` | embeddings only |
+| `rrf` | both, merged with reciprocal rank fusion. The product default, and the baseline here |
+| `rerank` | the top 20 of `rrf`, reordered by Cohere, top 10 kept |
+| `rerank_deps` | `rerank`, plus the code those chunks depend on |
+| `closed_book` | no search and no code: what the model remembers of FastAPI |
+
+- They run the product's own SQL, prompt and context builder. The halved score for test files
+  (`CONTEXTCRAFT_TEST_CHUNK_PENALTY`) applies to `fts` and `vector` too, so the configurations
+  differ only in the search itself.
+- The answerer and the judge are both `gemini-3.5-flash-lite`.
+- `closed_book` has its own one-line prompt (`CLOSED_BOOK_PROMPT` in `bench.py`). The product
+  prompt says to use only the provided code, so without code it would measure refusals.
+
+## Metrics
+
+Definitions with worked examples are in [`metrics.py`](../metrics.py).
+
+| Metric | Meaning |
+|---|---|
+| hit@5, hit@10 | an expected location is in the first 5 or 10 chunks (all of them for `all_required`) |
+| MRR@10 | 1 / rank of the first match, 0 if there is none in the top 10 |
+| Context hit | a match anywhere in the code given to the model, dependencies included |
+| Correct | key facts the answer states correctly / all key facts; 0 if it contradicts one |
+| Grounded | the answer names a file from its context, and the lines it cites are in a retrieved chunk. No LLM involved |
+| Both | Correct × Grounded |
+| p50, p95 | time for search, reranking and expansion. Embedding the question is reported apart |
+
+`rerank_deps` adds its chunks after position 10, so its hit@k and MRR always equal those of
+`rerank`. Context hit is the number to compare there.
+
+### Judge prompt
+
+The judge gets the question, the numbered key facts and the answer, with this system prompt:
+
+```text
+You grade an answer to a question about a codebase against a list of key facts.
+
+For each key fact, decide whether the ANSWER states it correctly. Different wording is fine;
+a fact that is missing, vague or only partly stated is false.
+Then decide whether the ANSWER contradicts any key fact. Leaving a fact out is not a
+contradiction, and neither is extra detail.
+
+Reply with only this JSON, with one true/false per key fact, in order:
+{"facts": [true, false], "contradicts": false}
+```
+
+A reply in any other form is not scored; that question is asked again on the next run.
+
+## Statistics
+
+- Every score is per question. The answer metrics are averaged over 3 runs first.
+- Intervals are 95% percentile bootstrap intervals: 10,000 resamples of the questions, fixed seed.
+- Each configuration is compared with `rrf` by a **paired** bootstrap of the per-question
+  differences. A difference counts only if its interval excludes 0.
+- Results by question type and phrasing are descriptive: the groups are small.
+
+## Rules
+
+1. **Freeze first.** The set is frozen once the author has ticked every box in `VERIFY.md` and
+   this file and the questions are merged. The runner refuses a set with unticked boxes. The
+   freeze commit is quoted in `BENCHMARK.md`.
+2. **Never tune against this set.** If a question's failure leads to a code change, it moves from
+   the `test` split to `dev` and is logged below. Headline numbers use `test` only.
+3. **Corrections after the freeze** (a wrong line or fact) are logged below too, and every
+   configuration is scored again.
+4. **Raw results are committed** in `eval/results/<date>/`, one JSON line per question.
+
+### Log
+
+| Date | Question | Change | Reason |
+|---|---|---|---|
+| | | none so far | |
+
+## Planned before any result (M4)
+
+Splitting functions over `max_chunk_tokens` into parts was planned on 2026-12-11, before any
+result existed, so it is not tuning against this set. It passes if, on the `test` split over the
+full corpus:
+
+- for `rrf` and `rerank`, the 95% interval of (after − before) is not entirely below 0 for
+  hit@5, hit@10 and MRR@10;
+- the same holds for Correct with `rrf` (3 runs);
+- the hit rate on ContextCraft's own 10 questions does not drop.
+
+## Running it
+
+```bash
+python eval/bench.py check --corpus ../eval-corpora/fastapi        # free: checks the ground truth
+python eval/bench.py retrieve --repo fastapi --out eval/results/DATE
+python eval/bench.py answer --repo fastapi --out eval/results/DATE
+python eval/bench.py report --out eval/results/DATE
+```
+
+`retrieve` and `answer` use API quota. They stop at a call budget (`--max-embed`, `--max-rerank`,
+`--max-llm`) and continue where they stopped when the same command is run again. With 60
+questions, a full run needs 60 embedding, up to 120 rerank and 1,440 LLM calls.
+
+## Known limits
+
+- One repository, and ground truth drafted by one model and checked by one person.
+- The model has probably seen FastAPI in training. `closed_book` shows how much that is worth.
+- The judge is the same small model as the answerer.
+- The vector half of the search asks for 60 candidates, but pgvector's HNSW index returns about
+  40 with its default `ef_search`. That is how the product behaves, so it is measured as it is.
+  The library slice uses an exact scan instead, because the index would filter after picking its 40.
+- Chunks with equal scores are ordered by an id that changes when the repo is indexed again.

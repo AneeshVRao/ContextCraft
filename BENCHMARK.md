@@ -132,7 +132,8 @@ RRF alone has the best faithfulness at about 1.6 s lower P50.
 
 These numbers are for commit `82ea2de`. Later commits change some chunks (field-group
 indentation) and reword Q3, so a run on a later commit will differ; check out `82ea2de`
-to reproduce them exactly.
+to reproduce them exactly. `eval/run_eval.py` and `eval/test_cases.json` have since been
+replaced by `eval/bench.py` and `eval/own_repo/questions.json` (see `eval/README.md`).
 
 ```bash
 cp .env.example .env    # set CONTEXTCRAFT_GEMINI_API_KEY and CONTEXTCRAFT_COHERE_API_KEY
