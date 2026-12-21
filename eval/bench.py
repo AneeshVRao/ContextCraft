@@ -28,6 +28,7 @@ from uuid import UUID
 
 from metrics import Retrieved, correctness, is_grounded
 from questions import QuestionSet, check_corpus, load_questions
+from report import report
 from tenacity import RetryError
 
 from contextcraft.cli.main import LLM_SYSTEM_PROMPT, _get_embedder
@@ -461,6 +462,9 @@ def main() -> None:
             p.add_argument("--runs", type=int, default=3)
             p.add_argument("--max-llm", type=int, default=480)
             p.add_argument("--llm-rpm", type=float, default=10)
+    p = commands.add_parser("report")
+    p.add_argument("--questions", type=Path, default=QUESTIONS)
+    p.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
     logging.disable(logging.INFO)
@@ -468,6 +472,9 @@ def main() -> None:
     if args.command == "check":
         problems = check_corpus(qs, args.corpus)
         sys.exit("\n".join(problems) or None)
+    if args.command == "report":
+        print(report(qs, *(read_rows(args.out / f"{f}.jsonl") for f in ("retrieval", "answers"))))
+        return
     asyncio.run(run(args, qs))
 
 
