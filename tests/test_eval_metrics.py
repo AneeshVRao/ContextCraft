@@ -138,6 +138,19 @@ def test_grounded(answer: str, grounded: bool) -> None:
     assert is_grounded(answer, [HIT]) is grounded
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "The flow in `toylib/io.py`:\n1. `load` opens the file\n2. it parses it",
+        "The flow in toylib/io.py:\n\n99. a list item",
+        "toylib/io.py: 3 functions matter here",
+        "toylib/io.py, 99 of them",
+    ],
+)
+def test_numbers_that_are_not_line_citations_are_ignored(answer: str) -> None:
+    assert is_grounded(answer, [HIT])
+
+
 def test_grounded_accepts_lines_from_any_chunk_of_the_file() -> None:
     assert is_grounded("toylib/io.py:41", [HIT, _chunk("save", span=(40, 45))])
 

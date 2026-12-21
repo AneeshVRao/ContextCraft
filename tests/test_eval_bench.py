@@ -21,6 +21,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "eval_questions.json"
 QS = load_questions(FIXTURE)
 RETRIEVAL_CALLS_FULL = 4  # questions
 LIBRARY_QUESTIONS = 3  # fake-003 also expects docs/example.py
+SEARCHES = 2 * RETRIEVAL_CALLS_FULL + LIBRARY_QUESTIONS  # per config: full, exact, library
 
 
 def _chunk(file: str, name: str, start: int, end: int, parent: str | None = None) -> CodeChunk:
@@ -150,13 +151,13 @@ async def _answer(out: Path, llm: FakeLLM, limit: int = 1000, **kw: Any) -> None
 # --- retrieve ---------------------------------------------------------------
 
 
-async def test_retrieve_runs_every_config_on_both_slices(
+async def test_retrieve_runs_every_config_on_every_slice(
     tmp_path: Path, product: list[dict[str, Any]]
 ) -> None:
     await _retrieve(tmp_path)
     rows = _rows(tmp_path, "retrieval")
     configs = ["fts", "vector", "rrf", "rerank", "rerank_deps"]
-    assert len(rows) == 5 * (RETRIEVAL_CALLS_FULL + LIBRARY_QUESTIONS)
+    assert len(rows) == 5 * SEARCHES
     assert list(dict.fromkeys(r["config"] for r in rows)) == configs
     first = {c: next(r for r in rows if r["config"] == c) for c in configs}
     assert [c["name"] for c in first["rrf"]["retrieved"]] == ["load", "read"]
@@ -176,12 +177,13 @@ async def test_library_slice_skips_questions_outside_it(
     await _retrieve(tmp_path)
     rows = [r for r in _rows(tmp_path, "retrieval") if r["slice"] == "library"]
     assert {r["question"] for r in rows} == {"fake-001", "fake-002", "fake-004"}
-    assert {s["path_prefix"] for s in product} == {None, "toylib/"}
+    # "" matches every path: the whole corpus, but with an exact scan like the library's.
+    assert {s["path_prefix"] for s in product} == {None, "", "toylib/"}
 
 
 async def test_rerank_is_called_once_for_both_rerank_configs(tmp_path: Path) -> None:
     _, reranker = await _retrieve(tmp_path)
-    assert reranker.calls == RETRIEVAL_CALLS_FULL + LIBRARY_QUESTIONS
+    assert reranker.calls == SEARCHES
 
 
 async def test_question_embeddings_are_cached(tmp_path: Path) -> None:
@@ -197,11 +199,11 @@ async def test_retrieve_resumes_without_repeating_calls(tmp_path: Path) -> None:
     partial = _rows(tmp_path, "retrieval")
     assert sum(r["config"] == "rerank" for r in partial) == 2
     _, reranker = await _retrieve(tmp_path)
-    assert reranker.calls == RETRIEVAL_CALLS_FULL + LIBRARY_QUESTIONS - 2
+    assert reranker.calls == SEARCHES - 2
     rows = _rows(tmp_path, "retrieval")
     assert rows[: len(partial)] == partial
     keys = [(r["slice"], r["config"], r["question"]) for r in rows]
-    assert len(keys) == len(set(keys)) == 35
+    assert len(keys) == len(set(keys)) == 5 * SEARCHES
 
 
 async def test_rerank_failure_records_nothing(tmp_path: Path) -> None:
@@ -221,7 +223,7 @@ async def test_pacing_is_not_counted_as_latency(
     monkeypatch.setattr(bench.asyncio, "sleep", sleep)
     monkeypatch.setattr(bench.time, "perf_counter", lambda: now[0])
     await _retrieve(tmp_path, rerank_budget=Budget("rerank", 100, per_minute=10))
-    assert now[0] == pytest.approx(6.0 * 6)  # 7 calls, 6 s apart
+    assert now[0] == pytest.approx(6.0 * (SEARCHES - 1))  # calls are 6 s apart
     assert {r["latency_s"] for r in _rows(tmp_path, "retrieval")} == {0.0}
 
 
@@ -239,11 +241,25 @@ async def test_answer_uses_the_product_prompt_and_context(tmp_path: Path) -> Non
     row = _rows(tmp_path, "answers")[0]
     assert (row["question"], row["config"], row["run"]) == ("fake-001", "rrf", 1)
     assert row["facts"] == [True, False]
-    assert row["correctness"] == 0.5
-    assert row["grounded"] is True
+    assert row["contradicts"] is False
+    assert row["answer"] == "See toylib/io.py:12."
 
 
-async def test_closed_book_sees_no_code_and_gets_no_grounded_score(tmp_path: Path) -> None:
+async def test_no_scores_are_stored(tmp_path: Path) -> None:
+    """Runs span days: a metric changed in between must apply to all of them."""
+    await _retrieve(tmp_path)
+    await _answer(tmp_path, FakeLLM(), configs=("rrf",), runs=1)
+    assert set(_rows(tmp_path, "answers")[0]) == {
+        "question",
+        "config",
+        "run",
+        "answer",
+        "facts",
+        "contradicts",
+    }
+
+
+async def test_closed_book_sees_no_code(tmp_path: Path) -> None:
     await _retrieve(tmp_path)
     llm = FakeLLM()
     await _answer(tmp_path, llm, configs=("closed_book",), runs=1)
@@ -251,7 +267,6 @@ async def test_closed_book_sees_no_code_and_gets_no_grounded_score(tmp_path: Pat
     assert "toylib 1.0" in system
     assert "provided code context" not in system
     assert user == "Where does toylib load a banana file?"
-    assert {r["grounded"] for r in _rows(tmp_path, "answers")} == {None}
 
 
 async def test_answer_stops_at_the_budget_and_resumes(tmp_path: Path) -> None:
@@ -292,7 +307,22 @@ async def test_fenced_judge_reply_is_read(tmp_path: Path) -> None:
     await _answer(tmp_path, FakeLLM(verdict), configs=("rrf",), runs=1)
     rows = _rows(tmp_path, "answers")
     assert len(rows) == 4
-    assert {r["correctness"] for r in rows} == {0.0}  # contradicts
+    assert {r["contradicts"] for r in rows} == {True}
+
+
+async def test_empty_answer_is_not_judged_or_stored(tmp_path: Path) -> None:
+    """A blocked Gemini reply has no text; it is retried on the next run, not scored 0."""
+    await _retrieve(tmp_path)
+
+    class Blocked(FakeLLM):
+        async def generate(self, system_prompt: str, user_message: str) -> str:
+            self.calls.append((system_prompt, user_message))
+            return " "
+
+    llm = Blocked()
+    await _answer(tmp_path, llm, configs=("rrf",), runs=1)
+    assert len(llm.calls) == 4  # no judge calls
+    assert _rows(tmp_path, "answers") == []
 
 
 async def test_answer_needs_retrieval_first(tmp_path: Path) -> None:
@@ -320,6 +350,18 @@ async def test_changed_setup_refuses_the_same_out_dir(
     monkeypatch.setattr(bench, "code_version", lambda: "tree-2")
     with pytest.raises(SystemExit, match="code"):
         await _answer(tmp_path, FakeLLM())
+
+
+async def test_report_refuses_answers_judged_on_other_questions(tmp_path: Path) -> None:
+    await _retrieve(tmp_path)
+    changed = QS.model_copy(deep=True)
+    changed.questions[0].split = "dev"  # moving a question to dev is not a new setup
+    bench.check_questions(tmp_path, changed)
+    changed.questions[0].answer[0] = "another fact"
+    with pytest.raises(SystemExit, match="questions"):
+        bench.check_questions(tmp_path, changed)
+    with pytest.raises(SystemExit, match=r"meta\.json"):
+        bench.check_questions(tmp_path / "empty", QS)
 
 
 @pytest.fixture
@@ -370,6 +412,19 @@ async def test_checkout_at_another_commit_is_refused(
     monkeypatch.setattr(bench, "git_head", lambda path: "cccc")
     with pytest.raises(SystemExit, match="cccc"):
         await open_repo(QS, FIXTURE, "toylib")
+
+
+async def test_own_repo_index_must_match_its_checkout(
+    indexed: list[Repository], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a pinned commit the index can still be older than the files on disk."""
+    indexed.append(REPO)
+    own = QS.model_copy(deep=True)
+    own.corpus.commit = None
+    assert (await open_repo(own, FIXTURE, "toylib")) is REPO
+    monkeypatch.setattr(bench, "git_head", lambda path: "cccc")
+    with pytest.raises(SystemExit, match=r"contextcraft index"):
+        await open_repo(own, FIXTURE, "toylib")
 
 
 async def test_wrong_ground_truth_is_refused(

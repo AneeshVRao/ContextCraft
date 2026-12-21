@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from metrics import Retrieved, correctness, is_grounded
+from metrics import Retrieved
 from questions import QuestionSet, check_corpus, load_questions
 from report import report
 from tenacity import RetryError
@@ -143,6 +143,21 @@ def code_version() -> str:
     return _git("rev-parse", "HEAD:src/contextcraft", "HEAD:eval/bench.py", cwd=root)
 
 
+def questions_hash(qs: QuestionSet) -> str:
+    """Without the splits, so that moving a question to ``dev`` keeps its results valid."""
+    text = qs.model_dump_json(exclude={"questions": {"__all__": {"split"}}})
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def check_questions(out: Path, qs: QuestionSet) -> None:
+    """Exit if the results in *out* were made (and judged) with other questions."""
+    path = out / "meta.json"
+    if not path.exists():
+        sys.exit(f"No results here: {path} is missing")
+    if json.loads(path.read_text(encoding="utf-8"))["questions"] != questions_hash(qs):
+        sys.exit(f"The questions changed since {out} was made; run them again in a new folder")
+
+
 def claim_out_dir(out: Path, qs: QuestionSet, repo: Repository) -> None:
     """Record the setup in ``meta.json``, or refuse if *out* holds results of another one."""
     setup = {
@@ -150,7 +165,7 @@ def claim_out_dir(out: Path, qs: QuestionSet, repo: Repository) -> None:
         "corpus_commit": repo.last_commit_hash,
         "indexed_at": str(repo.last_indexed_at),
         "chunks": repo.chunk_count,
-        "questions": hashlib.sha256(qs.model_dump_json().encode()).hexdigest(),
+        "questions": questions_hash(qs),
         "embedding": repo.embedding_fingerprint,
         "rerank_model": settings.rerank_model,
         "model": MODEL,
@@ -185,10 +200,14 @@ async def open_repo(qs: QuestionSet, questions_path: Path, name: str) -> Reposit
     if warning := embedding_warnings([repo]):
         sys.exit(f"Refusing to evaluate: {warning}")
     root = Path(repo.local_path)
-    if pin := qs.corpus.commit:
-        for what, commit in (("index", repo.last_commit_hash), ("checkout", git_head(root))):
-            if commit != pin:
-                sys.exit(f"The {what} of {repo.name} is at {commit}, the questions are for {pin}")
+    head = git_head(root)
+    if (pin := qs.corpus.commit) and head != pin:
+        sys.exit(f"The checkout of {repo.name} is at {head}, the questions are for {pin}")
+    if repo.last_commit_hash != head:  # the prompt context is read from the files on disk
+        sys.exit(
+            f"The index of {repo.name} is at {repo.last_commit_hash}, its files are at {head}; "
+            f"run: contextcraft index {root} --incremental"
+        )
     if problems := check_corpus(qs, root):
         sys.exit("Ground truth does not match the checkout:\n" + "\n".join(problems))
     return repo
@@ -261,12 +280,17 @@ async def retrieve(
     rerank_budget: Budget,
     configs: Sequence[str] = RETRIEVAL_CONFIGS,
 ) -> None:
-    """Search every question under every config: full corpus, then the library slice."""
+    """Search every question under every config, on up to three slices of the corpus.
+
+    ``full`` is the product's search. ``library`` searches one folder, which needs an exact
+    scan instead of the approximate index, so ``exact`` does the same on the full corpus:
+    library against exact shows the distractors, exact against full the approximation.
+    """
     claim_out_dir(out, qs, repo)
     path = out / "retrieval.jsonl"
     done = {(r["slice"], r["config"], r["question"]): r for r in read_rows(path)}
     prefix = qs.corpus.library_prefix
-    slices = {"full": None} | ({"library": prefix} if prefix else {})
+    slices = {"full": None} | ({"exact": "", "library": prefix} if prefix else {})
     todo = [
         (name, folder, config, q)
         for name, folder in slices.items()
@@ -368,7 +392,6 @@ async def answer(
     ]
     for run, config, q in todo:
         budget.require(2)  # an answer without a judge call left would be wasted
-        shown: list[Retrieved] = []
         if config == "closed_book":
             system, user = CLOSED_BOOK_PROMPT.format(corpus=qs.corpus.name), q.question
         else:
@@ -376,13 +399,15 @@ async def answer(
             if row is None:
                 sys.exit(f"No {config} result for {q.id}; run `bench.py retrieve` first")
             results, deps = [await load_results(row[k]) for k in ("retrieved", "deps")]
-            context, n = context_for(repo, results, deps)
-            shown = [to_retrieved(r) for r in [*results, *deps][:n]]
+            context, _ = context_for(repo, results, deps)
             # The same message as `contextcraft ask` (cli/main.py:_ask_async).
             system = LLM_SYSTEM_PROMPT
             user = f"## Code Context\n\n{context}\n\n## Question\n\n{q.question}"
         await budget.take()
         text = await llm.generate(system, user)
+        if not text.strip():
+            print(f"{config} run {run} {q.id}: empty answer, will retry next time")
+            continue
         facts = "\n".join(f"{i}. {fact}" for i, fact in enumerate(q.answer, start=1))
         await budget.take()
         reply = await llm.generate(
@@ -392,19 +417,9 @@ async def answer(
         if verdict is None:
             print(f"{config} run {run} {q.id}: unusable judge reply, will retry next time")
             continue
-        append_row(
-            path,
-            {
-                "question": q.id,
-                "config": config,
-                "run": run,
-                "answer": text,
-                "facts": verdict[0],
-                "contradicts": verdict[1],
-                "correctness": correctness(*verdict),
-                "grounded": None if config == "closed_book" else is_grounded(text, shown),
-            },
-        )
+        # No scores: runs take days, and a metric fixed in between must apply to all of them.
+        row = {"question": q.id, "config": config, "run": run, "answer": text}
+        append_row(path, row | {"facts": verdict[0], "contradicts": verdict[1]})
         print(f"{config} run {run} {q.id}")
 
 
@@ -456,7 +471,7 @@ def main() -> None:
         p.add_argument("--configs", nargs="+", choices=known)
         if name == "retrieve":
             p.add_argument("--max-embed", type=int, default=100)
-            p.add_argument("--max-rerank", type=int, default=150)
+            p.add_argument("--max-rerank", type=int, default=200)
             p.add_argument("--rerank-rpm", type=float, default=10)
         else:
             p.add_argument("--runs", type=int, default=3)
@@ -473,6 +488,7 @@ def main() -> None:
         problems = check_corpus(qs, args.corpus)
         sys.exit("\n".join(problems) or None)
     if args.command == "report":
+        check_questions(args.out, qs)
         print(report(qs, *(read_rows(args.out / f"{f}.jsonl") for f in ("retrieval", "answers"))))
         return
     asyncio.run(run(args, qs))

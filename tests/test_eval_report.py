@@ -62,10 +62,18 @@ DEPS = [
 
 
 def _answers(config: str, scores: dict[str, list[tuple[float, bool | None]]]) -> list[Any]:
+    """Stored answers that should score (correctness in quarters, grounded)."""
     return [
-        {"question": q, "config": config, "run": i, "correctness": c, "grounded": g}
+        {
+            "question": q,
+            "config": config,
+            "run": i,
+            "answer": "See toylib/io.py." if grounded else "No idea.",
+            "facts": [n < correct * 4 for n in range(4)],
+            "contradicts": False,
+        }
         for q, runs in scores.items()
-        for i, (c, g) in enumerate(runs, start=1)
+        for i, (correct, grounded) in enumerate(runs, start=1)
     ]
 
 
@@ -130,6 +138,28 @@ def test_answers_average_the_runs_per_question() -> None:
     diff = _cells(text, "Answers (2 runs): difference from rrf", "closed_book")
     assert _mean(diff[0]) == "-0.17"
     assert diff[1:] == ["—", "—"]
+
+
+def test_a_contradiction_scores_zero() -> None:
+    answers = _answers("rrf", {q.id: [(1.0, True)] for q in QS.questions})
+    answers[0]["contradicts"] = True
+    text = report(QS, RRF, answers)
+    assert _mean(_cells(text, "Answers (1 runs)", "rrf")[0]) == "0.67"
+
+
+def test_exact_search_is_its_own_section() -> None:
+    text = report(QS, RRF + [r | {"slice": "exact"} for r in RRF], [])
+    row = _cells(text, "Retrieval, full corpus, exact search", "rrf")
+    assert [_mean(c) for c in row] == ["0.33", "0.67", "0.56", "0.67"]
+
+
+def test_questions_without_any_result_are_counted() -> None:
+    fts = [
+        _retrieval(q.id, "fts", _chunks(LOAD) if q.id == "fake-001" else []) for q in QS.questions
+    ]
+    text = report(QS, RRF + fts, [])
+    assert "Questions with no result at all: fts 2 of 3." in text
+    assert "no result at all" not in report(QS, RRF, [])
 
 
 def test_report_refuses_incomplete_results() -> None:

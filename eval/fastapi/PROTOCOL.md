@@ -15,8 +15,14 @@ What is measured, how, and the rules that keep the result honest. The code is in
 - FastAPI 0.167.0, commit `db70c3c1a3369c2a0ae26ceb92239abaf305e17b`, from a full clone.
 - Everything ContextCraft indexes by default, including FastAPI's tests and doc examples. They
   are realistic distractors.
-- **Library slice:** the same index, searched only under `fastapi/`. It shows how much the
-  distractors cost.
+- Every search runs on three slices of the same index:
+  - `full`: the product's search. All headline numbers come from here.
+  - `library`: only files under `fastapi/`. Searching one folder needs an exact scan instead of
+    the approximate vector index.
+  - `exact`: everything again, with that same exact scan.
+
+  `library` against `exact` shows what the distractors cost. `exact` against `full` shows what the
+  approximate index costs. `library` against `full` mixes the two.
 
 The runner refuses to start if the index or the checkout is at another commit, or if the repo is
 not fully embedded. `meta.json` in each results folder records the chunk count, the models, the
@@ -59,7 +65,7 @@ question about its methods.
 
 | Name | Search |
 |---|---|
-| `fts` | full-text only: Postgres `ts_rank` with the `english` configuration. This is **not BM25** |
+| `fts` | full-text only: Postgres `ts_rank` with the `english` configuration. This is **not BM25**, and a chunk only matches if it contains **every** word of the question (except stop words) |
 | `vector` | embeddings only |
 | `rrf` | both, merged with reciprocal rank fusion. The product default, and the baseline here |
 | `rerank` | the top 20 of `rrf`, reordered by Cohere, top 10 kept |
@@ -153,16 +159,23 @@ python eval/bench.py answer --repo fastapi --out eval/results/DATE
 python eval/bench.py report --out eval/results/DATE
 ```
 
+The results hold the answers and verdicts, not scores: `report` computes every score, so a fixed
+metric applies to all runs. It refuses results made with other questions.
+
 `retrieve` and `answer` use API quota. They stop at a call budget (`--max-embed`, `--max-rerank`,
 `--max-llm`) and continue where they stopped when the same command is run again. With 60
-questions, a full run needs 60 embedding, up to 120 rerank and 1,440 LLM calls.
+questions, a full run needs 60 embedding, up to 180 rerank and 1,440 LLM calls.
 
 ## Known limits
 
+- **`fts` is a weak baseline.** Because every word has to match, it returns nothing for many
+  questions: 9 of the 10 own-repo questions. For those, `rrf` is the same as `vector`. The report
+  counts them. Beating `fts` here says little about beating a good keyword search.
 - One repository, and ground truth drafted by one model and checked by one person.
 - The model has probably seen FastAPI in training. `closed_book` shows how much that is worth.
 - The judge is the same small model as the answerer.
 - The vector half of the search asks for 60 candidates, but pgvector's HNSW index returns about
   40 with its default `ef_search`. That is how the product behaves, so it is measured as it is.
-  The library slice uses an exact scan instead, because the index would filter after picking its 40.
+  A rebuilt index can return slightly different candidates, so a small before/after difference in
+  `full` can come from that; `exact` doesn't have this problem.
 - Chunks with equal scores are ordered by an id that changes when the repo is indexed again.

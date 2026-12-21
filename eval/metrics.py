@@ -125,8 +125,11 @@ def is_grounded(answer: str, context: Sequence[Retrieved]) -> bool:
     Example, with ``a.py`` lines 10-20 in the context: "see a.py:12" is grounded,
     "see a.py:99" and "see b.py:12" are not.
     """
+    # A colon counts only right before the number, and nothing may cross a line break:
+    # "a.py:" and then a numbered list and "a.py: 3 functions" cite no lines.
     # ponytail: reads one range per path mention; "a.py:1-5, 9-12" checks only 1-5.
-    spans = r"(?![\w/])(?:[`*\])]*[\s,(]*(?::|\blines?\b)\s*L?(\d+)(?:\s*[-\u2013]\s*L?(\d+))?)?"
+    number = r"L?(\d+)(?: *[-\u2013] *L?(\d+))?"
+    spans = rf"(?![\w/])(?:[`*\])]*(?::|[ ,:(]*\blines? *){number})?"
     cited = False
     for file in {c.file for c in context}:
         for m in re.finditer(r"(?<![\w/.-])" + re.escape(file) + spans, answer):

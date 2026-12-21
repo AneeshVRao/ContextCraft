@@ -11,7 +11,9 @@ from typing import Any
 from metrics import (
     Retrieved,
     bootstrap_ci,
+    correctness,
     hit_at_k,
+    is_grounded,
     paired_bootstrap,
     percentile,
     reciprocal_rank,
@@ -43,9 +45,14 @@ def _by_config(rows: Iterable[Row], questions: list[Question]) -> dict[str, list
     return {config: [by_q[q] for q in wanted] for config, by_q in found.items()}
 
 
+def _context(row: Row) -> list[Retrieved]:
+    """The chunks that fitted into the prompt."""
+    return [Retrieved(**c) for c in [*row["retrieved"], *row["deps"]]][: row["in_context"]]
+
+
 def _retrieval_scores(q: Question, row: Row) -> dict[str, float]:
     top = [Retrieved(**c) for c in row["retrieved"]]
-    context = [*top, *(Retrieved(**c) for c in row["deps"])][: row["in_context"]]
+    context = _context(row)
     return {
         "hit@5": hit_at_k(top, q.expected, 5, q.all_required),
         "hit@10": hit_at_k(top, q.expected, 10, q.all_required),
@@ -54,12 +61,14 @@ def _retrieval_scores(q: Question, row: Row) -> dict[str, float]:
     }
 
 
-def _answer_scores(runs: list[Row]) -> dict[str, float]:
+def _answer_scores(runs: list[Row], context: list[Retrieved] | None) -> dict[str, float]:
     """The mean over the runs of one question; no grounded score without a context."""
-    scores = {"Correct": fmean(r["correctness"] for r in runs)}
-    if all(r["grounded"] is not None for r in runs):
-        scores["Grounded"] = fmean(r["grounded"] for r in runs)
-        scores["Both"] = fmean(r["correctness"] * r["grounded"] for r in runs)
+    correct = [correctness(r["facts"], r["contradicts"]) for r in runs]
+    scores = {"Correct": fmean(correct)}
+    if context is not None:
+        grounded = [is_grounded(r["answer"], context) for r in runs]
+        scores["Grounded"] = fmean(grounded)
+        scores["Both"] = fmean(c * g for c, g in zip(correct, grounded))
     return scores
 
 
@@ -111,6 +120,7 @@ def report(qs: QuestionSet, retrieval: list[Row], answers: list[Row]) -> str:
     library = [q for q in test if prefix and q.is_under(prefix)]
     for name, title, questions in (
         ("full", "Retrieval, full corpus", test),
+        ("exact", "Retrieval, full corpus, exact search", test),
         ("library", "Retrieval, library only", library),
     ):
         rows = _by_config((r for r in retrieval if r["slice"] == name), questions)
@@ -126,6 +136,10 @@ def report(qs: QuestionSet, retrieval: list[Row], answers: list[Row]) -> str:
                 seconds = [r[0]["latency_s"] for r in by_q]
                 latency[config] = [f"{percentile(seconds, p) * 1000:.0f} ms" for p in (50, 95)]
         lines += _score_tables(title, scores, METRICS, latency)
+        empty = {c: sum(not r[0]["retrieved"] for r in by_q) for c, by_q in rows.items()}
+        if any(empty.values()):
+            counts = ", ".join(f"{c} {n} of {len(questions)}" for c, n in empty.items() if n)
+            lines += [f"Questions with no result at all: {counts}.", ""]
         if name == "full":
             embed = [r[0]["embed_s"] for r in rows[BASELINE]]
             lines += [
@@ -152,6 +166,12 @@ def report(qs: QuestionSet, retrieval: list[Row], answers: list[Row]) -> str:
     by_config = _by_config(answers, test)
     if by_config:
         n_runs = len(by_config[BASELINE][0])
-        scores = {c: _columns([_answer_scores(r) for r in by_q]) for c, by_q in by_config.items()}
+        contexts = {
+            (r["config"], r["question"]): _context(r) for r in retrieval if r["slice"] == "full"
+        }
+        scores = {
+            c: _columns([_answer_scores(r, contexts.get((c, q.id))) for q, r in zip(test, by_q)])
+            for c, by_q in by_config.items()
+        }
         lines += _score_tables(f"Answers ({n_runs} runs)", scores, ANSWER_METRICS, {})
     return "\n".join(lines)

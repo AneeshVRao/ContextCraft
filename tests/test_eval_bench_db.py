@@ -83,10 +83,12 @@ async def test_retrieve_on_a_real_index(
 
     lines = (tmp_path / "retrieval.jsonl").read_text(encoding="utf-8").splitlines()
     rows = [json.loads(line) for line in lines]
-    assert len(rows) == 35
+    assert len(rows) == 55
     for row in rows:
         if row["config"] != "fts":  # not every question shares a word with the code
-            expected = {"toylib/io.py"} | ({"docs/example.py"} if row["slice"] == "full" else set())
+            expected = {"toylib/io.py"} | (
+                set() if row["slice"] == "library" else {"docs/example.py"}
+            )
             assert {c["file"] for c in row["retrieved"]} == expected
             assert row["in_context"] == len(expected)
         assert row["latency_s"] > 0

@@ -288,7 +288,9 @@ Design (my calls):
 - **Library-code-only slice** (owner confirmed: a filter on the same index, no extra quota): the same index,
   with retrieval restricted to chunks under `fastapi/`, scored on the questions whose
   expected locations are all under `fastapi/`. Retrieval metrics only, since the point is
-  the effect of the distractors.
+  the effect of the distractors. The folder filter needs an exact scan (HNSW filters after
+  picking its candidates), so an `exact` slice runs the same scan on the full corpus as the
+  control.
 - **Statistics.**
   - 10,000 bootstrap resamples of question indices, fixed seed, 95% percentile intervals,
     stdlib `random` only (no numpy).
@@ -469,7 +471,7 @@ floor applies and M1 moves a week; M5 and M6 are the buffer.
 - **The quota is shared with day-to-day use.** The runner is resumable with hard budgets,
   and indexing days avoid run days.
 - **The Cohere trial's monthly cap** (1,000 across all endpoints). The budget uses about
-  240; check the dashboard before each run.
+  360; check the dashboard before each run.
 
 ## 9. Left to the builder
 
@@ -500,4 +502,7 @@ floor applies and M1 moves a week; M5 and M6 are the buffer.
 - 2026-12-21 (M1b): **decision change by the owner:** Claude drafts the FastAPI questions and
   their ground truth, and the owner verifies each one, instead of the owner writing them. The set
   is frozen only after every box in `VERIFY.md` is ticked. Also: closed-book gets its own prompt,
-  and the schema and the report have their own modules.
+  and the schema and the report have their own modules. From the code review: an `exact` slice
+  as the control for the library slice; scores are computed by the report, not stored; and
+  PROTOCOL.md states that full-text search needs every word of the question in one chunk, so
+  `fts` returns nothing for many questions.
