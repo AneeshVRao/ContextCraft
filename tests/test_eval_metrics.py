@@ -48,7 +48,16 @@ def test_whole_class_chunk_does_not_match_a_method_question() -> None:
     method = _loc("Reader.load")
     assert matches(_chunk("load", parent="Reader"), method)
     assert not matches(_chunk("Reader", type="class", span=(1, 90)), method)
-    assert not matches(_chunk("load"), method)  # a top-level function of the same name
+    assert not matches(_chunk("load", parent="Writer"), method)
+
+
+def test_method_chunk_that_lost_its_class_still_matches() -> None:
+    """tree-sitter can't parse some files fully; their methods are stored without a parent."""
+    method = _loc("Reader.load")
+    assert matches(_chunk("load"), method)
+    assert not matches(_chunk("load", span=(40, 45)), method)  # another function called load
+    assert not matches(_chunk("load", type="partial", span=(40, 45)), method)
+    assert not matches(_chunk("save"), method)
 
 
 def test_overload_stub_of_the_same_name_does_not_match() -> None:

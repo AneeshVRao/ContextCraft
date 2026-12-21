@@ -59,6 +59,8 @@ def matches(chunk: Retrieved, loc: Location) -> bool:
     - function or class: same qualified name and overlapping lines (overlap alone would
       let a whole-class chunk "hit" every question about one of its methods; the name
       alone would accept an ``@overload`` stub);
+    - a method whose chunk has no parent, because the parser lost its class: same method
+      name and overlapping lines;
     - ``partial`` (a piece of a split function): same qualified name;
     - a field group of a class: the class is expected and the lines overlap;
     - module-level code, which has no name of its own: overlapping lines.
@@ -75,6 +77,8 @@ def matches(chunk: Retrieved, loc: Location) -> bool:
         return overlap
     if loc.symbol == (f"{chunk.parent}.{chunk.name}" if chunk.parent else chunk.name):
         return overlap or chunk.type == "partial"
+    if chunk.parent is None and loc.symbol.endswith(f".{chunk.name}"):
+        return overlap
     return chunk.type == "class" and chunk.parent == loc.symbol and overlap
 
 

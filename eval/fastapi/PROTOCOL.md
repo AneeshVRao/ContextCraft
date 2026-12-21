@@ -57,6 +57,8 @@ A retrieved chunk matches an expected location when the file is the same and:
 - **a piece of a split function:** the qualified name is the same;
 - **a group of fields of a class:** the class is expected and the lines overlap;
 - **module-level code:** the lines overlap.
+- **A method without its class:** in files the parser can't read fully, methods are stored without
+  their class. Then the method name and overlapping lines are enough.
 
 Line overlap alone is not enough for named code: a chunk of a whole class would then "hit" every
 question about its methods.
