@@ -29,39 +29,6 @@
       ]
     },
     {
-      "id": "fa-002",
-      "split": "test",
-      "type": "where-is-it-defined",
-      "phrasing": "everyday",
-      "question": "Which third party sites do the /docs and /redoc pages load things from by default, and can that be changed?",
-      "source": "https://github.com/fastapi/fastapi/discussions/8980",
-      "expected": [
-        {
-          "file": "fastapi/openapi/docs.py",
-          "symbol": "get_swagger_ui_html",
-          "lines": [
-            67,
-            100
-          ]
-        },
-        {
-          "file": "fastapi/openapi/docs.py",
-          "symbol": "get_redoc_html",
-          "lines": [
-            224,
-            252
-          ]
-        }
-      ],
-      "answer": [
-        "the JavaScript and CSS come from cdn.jsdelivr.net",
-        "the favicon comes from fastapi.tiangolo.com",
-        "/redoc also loads fonts from Google Fonts",
-        "the addresses are parameters of get_swagger_ui_html() and get_redoc_html(), so they can be replaced"
-      ],
-      "notes": "Either page's function counts as a hit."
-    },
-    {
       "id": "fa-003",
       "split": "test",
       "type": "where-is-it-defined",
@@ -180,8 +147,9 @@
       "answer": [
         "APIRouter.app() sends it, after no route matched the path as given",
         "it adds or removes the trailing slash, and redirects if a route matches the changed path",
-        "redirect_slashes=False on the app or router turns it off"
-      ]
+        "FastAPI(redirect_slashes=False) turns it off"
+      ],
+      "notes": "redirect_slashes=False on an included router has no effect; only the app's own setting is read."
     },
     {
       "id": "fa-007",
@@ -237,6 +205,39 @@
       ]
     },
     {
+      "id": "fa-002",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "Which third party sites do the /docs and /redoc pages load things from by default, and can that be changed?",
+      "source": "https://github.com/fastapi/fastapi/discussions/8980",
+      "expected": [
+        {
+          "file": "fastapi/openapi/docs.py",
+          "symbol": "get_swagger_ui_html",
+          "lines": [
+            67,
+            100
+          ]
+        },
+        {
+          "file": "fastapi/openapi/docs.py",
+          "symbol": "get_redoc_html",
+          "lines": [
+            224,
+            252
+          ]
+        }
+      ],
+      "answer": [
+        "the JavaScript and CSS come from cdn.jsdelivr.net",
+        "the favicon comes from fastapi.tiangolo.com",
+        "/redoc also loads fonts from Google Fonts",
+        "the JavaScript, CSS and favicon addresses are parameters of get_swagger_ui_html() and get_redoc_html(), so they can be replaced"
+      ],
+      "notes": "Either page's function counts as a hit. The fonts address is not a parameter; with_google_fonts=False turns the fonts off."
+    },
+    {
       "id": "fa-009",
       "split": "test",
       "type": "how-does-it-work",
@@ -254,9 +255,8 @@
         }
       ],
       "answer": [
-        "it returns 401 Unauthorized",
-        "the detail is 'Not authenticated'",
-        "the response has a WWW-Authenticate header with the scheme"
+        "it returns 401, not 403",
+        "that is so for a missing header and for a malformed one (no credentials, or a scheme other than Bearer)"
       ],
       "notes": "HTTPBearer.__call__ only calls this inherited method, so it doesn't show the status code by itself."
     },
@@ -338,6 +338,14 @@
             772,
             783
           ]
+        },
+        {
+          "file": "fastapi/param_functions.py",
+          "symbol": "Depends",
+          "lines": [
+            2426,
+            2451
+          ]
         }
       ],
       "answer": [
@@ -369,13 +377,22 @@
             87,
             101
           ]
+        },
+        {
+          "file": "fastapi/param_functions.py",
+          "symbol": "Depends",
+          "lines": [
+            2407,
+            2425
+          ]
         }
       ],
       "answer": [
         "it is created once per request, and the cached result is reused within that request",
-        "it isn't a singleton: each request starts with a new cache",
+        "by default it isn't a singleton: each request creates it again",
         "use_cache=False creates it every time"
-      ]
+      ],
+      "notes": "Depends(scope='lifespan') does share one instance between requests, so the second fact says \"by default\"."
     },
     {
       "id": "fa-014",
@@ -460,7 +477,8 @@
         "list them in the responses argument of the route, router or app",
         "each entry is added to the operation, with a schema if it has a model",
         "exceptions raised in the code are not detected"
-      ]
+      ],
+      "notes": "Less sure: the docstrings of the responses parameter, repeated in many methods, also answer this. They are not listed."
     },
     {
       "id": "fa-017",
@@ -559,8 +577,7 @@
       ],
       "answer": [
         "a keepalive comment (': ping') is sent when there is no data for a while",
-        "the interval is 15 seconds",
-        "the generator runs in a separate task, so the timeout doesn't cancel it"
+        "the interval is 15 seconds"
       ]
     },
     {
@@ -766,7 +783,7 @@
         "if the name is in the path, it is a required path parameter and its default is ignored",
         "if it isn't, a simple type becomes a query parameter with its default"
       ],
-      "notes": "With an explicit Path() inside Annotated, a default value is an error on the routes that have the parameter."
+      "notes": "With an explicit Path() inside Annotated, a default value is an error on the routes that have the parameter. So is an explicit Query() for it."
     },
     {
       "id": "fa-027",
@@ -847,7 +864,7 @@
         }
       ],
       "answer": [
-        "index.html is returned with status 200 when fallback is 'index.html', or 'auto' and the file exists",
+        "index.html is returned with status 200 when fallback is 'index.html', or when it is 'auto', index.html exists and there is no 404.html",
         "only if the request accepts HTML (text/html or application/xhtml+xml in Accept)",
         "with a 404.html fallback, that page is returned with status 404 instead",
         "otherwise it is a 404"
@@ -867,6 +884,14 @@
           "lines": [
             176,
             178
+          ]
+        },
+        {
+          "file": "fastapi/param_functions.py",
+          "symbol": "Query",
+          "lines": [
+            676,
+            689
           ]
         }
       ],
@@ -905,6 +930,30 @@
         "yes, include_router() merges the router's lifespan into the parent's",
         "the router's lifespan starts after the parent's and ends before it"
       ]
+    },
+    {
+      "id": "fa-058",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "When I replace a dependency in my tests, how is the replacement found, and are its own parameters read from the request?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "solve_dependencies",
+          "lines": [
+            733,
+            762
+          ]
+        }
+      ],
+      "answer": [
+        "the original function is looked up in the app's dependency_overrides",
+        "the replacement's signature is analysed with get_dependant() while handling the request",
+        "so its own query, path, header and cookie parameters and its sub-dependencies are read from the request"
+      ],
+      "notes": "Body parameters of the replacement are different: they fail with a 422 if the route itself declares no body."
     },
     {
       "id": "fa-032",
@@ -980,9 +1029,8 @@
       "answer": [
         "the request handler reads and parses the body first",
         "only then does it run the dependencies, in solve_dependencies()",
-        "the parsed body is passed in, because dependencies can declare body parameters too"
-      ],
-      "notes": "Less sure: the third fact is my reading of why the body is passed to solve_dependencies(); no comment in the code says so."
+        "so the auth dependency can only reject the request after the whole body has been read"
+      ]
     },
     {
       "id": "fa-035",
@@ -1065,7 +1113,7 @@
       ],
       "answer": [
         "serialize_response() always validates the returned content when there is a response model",
-        "it then serializes the validated value with the include and exclude options"
+        "it doesn't check whether the data was already validated"
       ]
     },
     {
@@ -1117,10 +1165,9 @@
       ],
       "answer": [
         "schemas are generated in validation mode for input and serialization mode for output",
-        "a field with a default is optional in the input but always present in the output, so the two can differ",
-        "separate_input_output_schemas=False uses one schema for both, except for models with computed fields"
+        "there are two schemas only when the two versions differ, for example because of a computed field, or of defaults when Pydantic's json_schema_serialization_defaults_required is on"
       ],
-      "notes": "Less sure: the second fact is how Pydantic builds the two schemas; the code here only shows the two modes."
+      "notes": "Less sure: FastAPI's docs and the thread say a default value alone is enough. At this commit with Pydantic 2.14.1 it isn't (tested): the model gets one schema."
     },
     {
       "id": "fa-040",
@@ -1158,7 +1205,7 @@
       "split": "test",
       "type": "why-does-it-do-this",
       "phrasing": "code-terms",
-      "question": "Why does jsonable_encoder ignore include and exclude for a Pydantic model inside a dictionary value?",
+      "question": "Why does jsonable_encoder ignore include and exclude for a nested dictionary?",
       "source": "https://github.com/fastapi/fastapi/discussions/15961",
       "expected": [
         {
@@ -1342,8 +1389,7 @@
       ],
       "answer": [
         "solve_dependencies() calls it",
-        "it does so for dependencies that are sync or async generators and aren't cached yet",
-        "it passes the function or the request exit stack, depending on the scope of the dependency"
+        "it does so for dependencies that are sync or async generators and aren't cached yet"
       ]
     },
     {
@@ -1686,38 +1732,6 @@
       ]
     },
     {
-      "id": "fa-058",
-      "split": "test",
-      "type": "multi-hop",
-      "phrasing": "everyday",
-      "question": "When I replace a dependency in my tests, how is the replacement found, and are its own parameters read from the request?",
-      "source": "own",
-      "expected": [
-        {
-          "file": "fastapi/dependencies/utils.py",
-          "symbol": "solve_dependencies",
-          "lines": [
-            733,
-            762
-          ]
-        },
-        {
-          "file": "fastapi/dependencies/utils.py",
-          "symbol": "get_dependant",
-          "lines": [
-            344,
-            419
-          ]
-        }
-      ],
-      "all_required": true,
-      "answer": [
-        "the original function is looked up in the app's dependency_overrides",
-        "the replacement's signature is analysed with get_dependant() while handling the request",
-        "so its own parameters and sub-dependencies are read from the request as usual"
-      ]
-    },
-    {
       "id": "fa-059",
       "split": "test",
       "type": "multi-hop",
@@ -1779,7 +1793,8 @@
         "FastAPI now serializes straight to JSON bytes with Pydantic, so a custom response class isn't needed",
         "this happens when there is a return type or response model and no custom response class is set",
         "get_request_handler() then calls serialize_response() with dump_json=True and sends the bytes as they are"
-      ]
+      ],
+      "notes": "Less sure: the docstring of ORJSONResponse nearly answers it alone, so requiring both places is debatable."
     }
   ]
 }

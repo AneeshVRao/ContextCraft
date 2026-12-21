@@ -45,11 +45,11 @@ settings and the ContextCraft commit.
 
 | Type | Questions | everyday | code-terms |
 |---|---|---|---|
-| where-is-it-defined | 8 | 4 | 4 |
-| how-does-it-work | 23 | 15 | 8 |
+| where-is-it-defined | 7 | 3 | 4 |
+| how-does-it-work | 25 | 17 | 8 |
 | why-does-it-do-this | 14 | 6 | 8 |
 | what-calls-it | 7 | 0 | 7 |
-| multi-hop | 8 | 3 | 5 |
+| multi-hop | 7 | 2 | 5 |
 | **Total** | **60** | **28** | **32** |
 
 - **Who writes them:** Claude (Claude Code) drafts each question, its expected locations and its
@@ -240,6 +240,10 @@ metric applies to all runs. It refuses results made with other questions.
 
 ## Known limits
 
+- **Two questions can't score a hit.** The code that answers fa-009 and fa-042 is in no chunk: the
+  parser fails on one file and skips `try:` blocks in the other. They stay in the set, because
+  the product can't find that code for a user either. A check of the parser before the freeze
+  showed this.
 - **`fts` is a weak baseline.** Because every word has to match, it returns nothing for many
   questions: 9 of the 10 own-repo questions and 43 of these 60. For those, `rrf` is the same as `vector`. The report
   counts them. Beating `fts` here says little about beating a good keyword search.
