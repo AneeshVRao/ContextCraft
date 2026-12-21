@@ -1,0 +1,193 @@
+{
+  "corpus": {
+    "name": "ContextCraft",
+    "commit": null,
+    "library_prefix": null
+  },
+  "questions": [
+    {
+      "id": "own-001",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "How does the RRF merger work?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "src/contextcraft/search/hybrid.py"
+        }
+      ],
+      "answer": [
+        "the RRF score sums 1 / (60 + rank) over the vector list and the full-text list",
+        "the whole computation is a single SQL query"
+      ]
+    },
+    {
+      "id": "own-002",
+      "split": "test",
+      "type": "where-is-it-defined",
+      "phrasing": "code-terms",
+      "question": "What is the token limit for a single code chunk?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "src/contextcraft/config.py"
+        },
+        {
+          "file": "src/contextcraft/parser/ast_parser.py"
+        }
+      ],
+      "answer": [
+        "the limit is 800 tokens",
+        "it is the max_chunk_tokens setting in config.py"
+      ]
+    },
+    {
+      "id": "own-003",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "How is git blame computed for each code chunk?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "src/contextcraft/git/blame.py"
+        }
+      ],
+      "answer": [
+        "there is no blame cache: get_file_blame runs `git blame --porcelain` once per file, not per chunk",
+        "it parses the output into a dict from line number to author, commit hash and date",
+        "get_chunk_blame takes the lines in the chunk's range and keeps the most recent one as last_author, last_commit and last_date"
+      ]
+    },
+    {
+      "id": "own-004",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "Does the CLI support incremental indexing?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "src/contextcraft/cli/main.py"
+        }
+      ],
+      "answer": [
+        "yes, with the --incremental flag",
+        "it re-indexes only files changed since the last indexed commit, found with git diff"
+      ]
+    },
+    {
+      "id": "own-005",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "What is the role of the BaseReranker?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "src/contextcraft/reranker/base.py"
+        },
+        {
+          "file": "src/contextcraft/reranker/cohere.py"
+        }
+      ],
+      "answer": [
+        "BaseReranker is an abstract interface that re-scores the initial retrieval results",
+        "CohereReranker is the concrete implementation"
+      ]
+    },
+    {
+      "id": "own-006",
+      "split": "test",
+      "type": "where-is-it-defined",
+      "phrasing": "code-terms",
+      "question": "What languages does the AST parser support?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "src/contextcraft/parser/ast_parser.py"
+        },
+        {
+          "file": "src/contextcraft/models.py"
+        }
+      ],
+      "answer": [
+        "Python, JavaScript, TypeScript and Go",
+        "it uses tree-sitter"
+      ]
+    },
+    {
+      "id": "own-007",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "How are database connections handled to avoid exhaustion?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "src/contextcraft/db/connection.py"
+        }
+      ],
+      "answer": [
+        "an asyncpg connection pool with a maximum size of 20 by default",
+        "TooManyConnectionsError fails at once",
+        "other connection errors are retried with exponential backoff"
+      ]
+    },
+    {
+      "id": "own-008",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "What happens if a client disconnects during SSE streaming in the API?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "src/contextcraft/api/main.py"
+        }
+      ],
+      "answer": [
+        "the event generator catches asyncio.CancelledError and logs the disconnection",
+        "it stops the LLM stream, so no more API credits are spent"
+      ]
+    },
+    {
+      "id": "own-009",
+      "split": "test",
+      "type": "where-is-it-defined",
+      "phrasing": "code-terms",
+      "question": "Which field stores the pgvector embedding?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "src/contextcraft/models.py"
+        },
+        {
+          "file": "src/contextcraft/db/chunks_repo.py"
+        }
+      ],
+      "answer": [
+        "the `embedding` column of type vector(1536) in the code_chunks table",
+        "it is a field of the CodeChunk Pydantic model and is written by chunks_repo"
+      ]
+    },
+    {
+      "id": "own-010",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "How are file imports attached to code chunks?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "src/contextcraft/parser/ast_parser.py"
+        }
+      ],
+      "answer": [
+        "the parser first collects all the file's import statements",
+        "it attaches that full list to every chunk from the file"
+      ]
+    }
+  ]
+}
