@@ -156,7 +156,8 @@ class GeminiEmbedder(BaseEmbedder):
             async with sem:
                 # Sleep to respect 100 Requests Per Minute (RPM) free tier quota limit
                 await asyncio.sleep(3.0)
-                for attempt in range(1, MAX_TRIES_PER_MINUTE_QUOTA + 1):
+                minute_429s = other_errors = 0  # counted apart: neither uses up the other's tries
+                while True:
                     await self._window.reserve(prefix + text)
                     if quota_error:  # another request hit the daily quota: send nothing
                         raise quota_error[0]
@@ -181,7 +182,12 @@ class GeminiEmbedder(BaseEmbedder):
                                 )
                             )
                             raise quota_error[0] from e
-                        tries = MAX_TRIES_PER_MINUTE_QUOTA if per_minute else MAX_TRIES
+                        if per_minute:
+                            minute_429s += 1
+                            attempt, tries = minute_429s, MAX_TRIES_PER_MINUTE_QUOTA
+                        else:
+                            other_errors += 1
+                            attempt, tries = other_errors, MAX_TRIES
                         if attempt >= tries:
                             raise
                         if per_minute:  # reserve() does the waiting, for every request
@@ -198,13 +204,14 @@ class GeminiEmbedder(BaseEmbedder):
                         if not per_minute:
                             await asyncio.sleep(wait)
                     except _NETWORK_ERRORS as e:
-                        if attempt >= MAX_TRIES:
+                        other_errors += 1
+                        if other_errors >= MAX_TRIES:
                             raise
-                        wait = 2.0**attempt
+                        wait = 2.0**other_errors
                         logger.warning(
                             "Gemini embed network error (%s), retry %d/%d in %.1fs",
                             type(e).__name__,
-                            attempt,
+                            other_errors,
                             MAX_TRIES - 1,
                             wait,
                         )
