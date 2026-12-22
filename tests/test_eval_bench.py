@@ -16,7 +16,8 @@ import pytest
 from bench import Budget, BudgetReachedError, answer, open_repo, retrieve
 from google.genai import errors
 from google.genai.models import AsyncModels
-from questions import load_questions
+from metrics import Location
+from questions import checklist_line, load_questions
 from tenacity import RetryError, wait_none
 
 from contextcraft.cli.main import LLM_SYSTEM_PROMPT
@@ -282,6 +283,30 @@ async def test_pacing_is_not_counted_as_latency(
     await _retrieve(tmp_path, rerank_budget=Budget("rerank", 100, per_minute=10))
     assert now[0] == pytest.approx(6.0 * (SEARCHES - 1))  # calls are 6 s apart
     assert {r["latency_s"] for r in _rows(tmp_path, "retrieval")} == {0.0}
+
+
+async def test_pacing_of_a_retry_is_not_counted_as_latency(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [0.0]
+
+    async def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    class Retrying(FakeReranker):
+        async def rerank(
+            self, query: str, results: list[SearchResult], top_n: int
+        ) -> list[SearchResult]:
+            await self.budget.take()  # the request that fails
+            now[0] += 0.5  # what the requests themselves take
+            return await super().rerank(query, results, top_n)
+
+    monkeypatch.setattr(bench.asyncio, "sleep", sleep)
+    monkeypatch.setattr(bench.time, "perf_counter", lambda: now[0])
+    budget = Budget("rerank", 100, per_minute=10)
+    await _retrieve(tmp_path, rerank_budget=budget, reranker=Retrying(), configs=("rerank",))
+    latencies = [r["latency_s"] for r in _rows(tmp_path, "retrieval")]
+    assert latencies == pytest.approx([0.5] * SEARCHES)
 
 
 # --- answer -----------------------------------------------------------------
@@ -557,6 +582,21 @@ async def test_run_counts_the_requests_of_its_providers(
     assert asked == ["gemini-3.5-flash-lite"]  # whatever the product is set to
 
 
+async def test_a_budget_used_up_by_retries_is_named_as_the_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The product's reranker turns every error into "service unavailable"."""
+
+    async def open_repo(*args: Any) -> Repository:
+        raise RerankerUnavailableError("unavailable") from BudgetReachedError("rerank budget of 2")
+
+    monkeypatch.setattr(bench.settings, "database_url", bench.settings.database_url)
+    monkeypatch.setattr(bench, "open_repo", open_repo)
+    args = argparse.Namespace(questions=FIXTURE, repo="toylib", out=tmp_path)
+    with pytest.raises(SystemExit, match="Stopped: rerank budget of 2"):
+        await bench.run(args, QS)
+
+
 # --- stored results ---------------------------------------------------------
 
 
@@ -584,6 +624,12 @@ async def test_a_half_written_last_line_is_dropped_and_done_again(tmp_path: Path
         await _retrieve(tmp_path, configs=("fts",))
         rows = _rows(tmp_path, "retrieval")
         assert len({(r["slice"], r["question"]) for r in rows}) == len(rows) == SEARCHES
+
+
+def test_a_line_cut_inside_a_character_is_dropped(tmp_path: Path) -> None:
+    path = tmp_path / "rows.jsonl"
+    path.write_bytes(b'{"a": 1}\n{"a": "\xe2\x80')
+    assert bench.read_rows(path) == [{"a": 1}]
 
 
 def test_a_broken_line_in_the_middle_is_an_error(tmp_path: Path) -> None:
@@ -701,11 +747,6 @@ async def test_wrong_ground_truth_is_refused(
         await open_repo(QS, FIXTURE, "toylib")
 
 
-def _verify_line(q: Any, box: str = "- [x]") -> str:
-    places = " or ".join(f"`{loc.file}:{loc.lines[0]}-{loc.lines[1]}`" for loc in q.expected)
-    return f"{box} **{q.id}** {q.question} **Open:** {places} **Facts:** {' '.join(q.answer)}"
-
-
 @pytest.mark.parametrize(
     ("change", "left"),
     [
@@ -725,9 +766,37 @@ def test_every_question_needs_a_ticked_line_that_shows_it_as_it_is(
     tmp_path: Path, change: Callable[[list[str]], list[str]], left: list[str]
 ) -> None:
     verify = tmp_path / "VERIFY.md"
-    lines = change([_verify_line(q) for q in QS.questions])
+    lines = change([f"- [x] {checklist_line(q, 'aaaa')}" for q in QS.questions])
     verify.write_text("# Checklist\n\n" + "\n".join(lines) + "\n", encoding="utf-8")
     assert bench.unverified(QS, verify) == left
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda q: q.answer.pop(),
+        lambda q: q.answer.__setitem__(0, q.answer[0][:-1]),
+        lambda q: q.expected.pop(),
+        lambda q: q.expected.append(Location(file="docs/other.py")),
+        lambda q: q.expected.__setitem__(
+            0, Location(file="docs/example.py", symbol="main", lines=(1, 40))
+        ),
+        lambda q: q.expected.__setitem__(
+            0, Location(file="docs/example.py", symbol="mai", lines=(1, 4))
+        ),
+        lambda q: setattr(q, "all_required", False),
+        lambda q: setattr(q, "notes", "a new note"),
+    ],
+)
+def test_a_question_edited_after_ticking_is_not_verified(
+    tmp_path: Path, edit: Callable[[Any], None]
+) -> None:
+    verify = tmp_path / "VERIFY.md"
+    lines = [f"- [x] {checklist_line(q, 'aaaa')}" for q in QS.questions]
+    verify.write_text("\n".join(lines), encoding="utf-8")
+    edited = QS.model_copy(deep=True)
+    edit(edited.questions[2])
+    assert bench.unverified(edited, verify) == ["fake-003"]
 
 
 async def test_an_unverified_set_is_refused(

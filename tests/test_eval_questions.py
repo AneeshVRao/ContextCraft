@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from questions import QuestionSet, check_corpus, load_questions
+from metrics import Location
+from questions import QuestionSet, check_corpus, checklist_line, load_questions
 
 FIXTURE = Path(__file__).parent / "fixtures" / "eval_questions.json"
 ROOT = Path(__file__).parents[1]
@@ -23,6 +24,24 @@ def test_the_fixture_loads() -> None:
     assert qs.questions[2].all_required
     assert not qs.questions[0].all_required
     assert qs.questions[0].expected[0].lines == (10, 14)
+
+
+def test_the_checklist_line_shows_everything_that_is_scored() -> None:
+    code = "https://github.com/fastapi/fastapi/blob/aaaa"
+    question = load_questions(FIXTURE).questions[2]
+    question.notes = "Both are needed."
+    assert checklist_line(question, "aaaa") == (
+        "**fake-003** (own) How does a banana get from the docs example into Reader? **Open:** "
+        f"[`docs/example.py:1-4`]({code}/docs/example.py#L1-L4) `main` and "
+        f"[`toylib/io.py:31-33`]({code}/toylib/io.py#L31-L33) `Reader.read` "
+        "**Facts:** (1) main() builds a Reader. (2) Reader.read() peels it. "
+        "**Note:** Both are needed."
+    )
+    question = load_questions(FIXTURE).questions[1]
+    question.expected = [Location(file="toylib/io.py")]
+    line = checklist_line(question, "aaaa")
+    assert "([thread](https://github.com/example/toylib/issues/1))" in line
+    assert f"[`toylib/io.py`]({code}/toylib/io.py) **Facts:**" in line
 
 
 def _set(key: str, value: object) -> Callable[[dict[str, Any]], None]:

@@ -121,15 +121,55 @@ def correctness(facts: Sequence[bool], contradicts: bool) -> float:
     return 0.0 if contradicts else sum(facts) / len(facts)
 
 
-# Line numbers as models write them: "12", "12-14", "L12-L14", "12 to 14", "1-5, 9-12".
-# A lone number followed by a word is not a line: "a.py:12, 3 functions".
-_LINE = r"L?\d+(?!\d)"
+# Line numbers as models write them: "12", "12-14", "L12-L14", "12 to 14".
+_LINE = r"(?>L?\d+)"
 _RANGE = rf"{_LINE} *(?:[-\u2013\u2014]|to|through) *{_LINE}"
-_LINES = rf"(?>((?:{_RANGE}|{_LINE})(?:(?:, *(?:and )?| and )(?:{_RANGE}|{_LINE}(?! *\w)))*))"
-_OF = r"[ ,]*(?:of|in|from) (?:the )?(?:file )?[`*\[(]*"
+_ONE = rf"(?:{_RANGE}|{_LINE})"
+_AND = r"(?:, *(?:and )?| and )"
+# "lines 12, 40-44 and 50", "line 12", "L12-L14". A last number followed by a word is not a line.
+_LINES = re.compile(
+    rf"\b[Ll]ines(?: numbers)?[ :*_`]*({_ONE}(?:{_AND}(?:{_RANGE}|{_LINE}(?! *\w)))*)"
+    rf"|\b[Ll]ine(?: number)?[ :*_`]*({_ONE})"
+    r"|\b(L\d+ *[-\u2013\u2014] *L?\d+)"
+)
+# Right after a file name: ":12-14, 40-44", "#L12", "(12-14)", "| 12-14 |", but not ":12, 3 calls".
+_AFTER_FILE = re.compile(
+    rf"[`*\])]*[:#]({_ONE}(?:{_AND}(?:{_RANGE}(?! *(?!and\b|or\b)[a-z])|{_LINE}(?! *[-\u2013\u2014\w)])))*)"
+    rf"|[`* ]*[|(\[][ `*]*({_RANGE})(?=[ `*]*[|)\],;])"
+)
+_OF = r"[ `*),]*(?:of|in|from)\b"
 # Names that are read as files even if they are not in the context. ".js" needs a folder
 # (Node.js is not a file); .json, .yaml and .html are left out, as they are often URL paths.
 _FILE = r"[\w./-]*\w\.(?:pyi?|jsx|tsx?|go|md|rst|toml|cfg|ini)|[\w.-]*/[\w./-]*\w\.js"
+
+
+def _citations(answer: str, path: str) -> tuple[list[str], list[tuple[str, list[str]]]]:
+    """(file names, [(lines, the files they can belong to)]) that *answer* cites.
+
+    Lines belong to the nearest file name before them. "Lines 1-5 of a.py" belong to the
+    one after them. Where the text leaves it open, both are returned.
+    """
+    names: list[str] = []
+    lines: list[tuple[str, list[str]]] = []
+    for text in re.sub(r"\b\w+://\S+", "", answer).splitlines():
+        files = list(re.finditer(path, text))
+        earlier = names[-1:]  # the last file named above this line of text
+        names += [f[0] for f in files]
+        for f in files:
+            if m := _AFTER_FILE.match(text, f.end()):
+                lines.append((m[1] or m[2], [f[0]]))
+        for m in _LINES.finditer(text):
+            before = [f[0] for f in files if f.end() <= m.start()][-1:]
+            after = next((f for f in files if f.start() >= m.end()), None)
+            link = text[m.end() : after.start()] if after else ""
+            if after and re.fullmatch(rf"{_OF} (?:the )?(?:file )?[`*\[(]*", link):
+                before = []
+            elif before and not re.match(_OF, link):
+                after = None
+            else:
+                before = before or earlier
+            lines.append((m[1] or m[2] or m[3], before + ([after[0]] if after else [])))
+    return names, lines
 
 
 def is_grounded(answer: str, context: Sequence[Retrieved]) -> bool:
@@ -137,7 +177,7 @@ def is_grounded(answer: str, context: Sequence[Retrieved]) -> bool:
 
     - It names the full path of at least one file in the context.
     - Every file it names is in the context. ``io.py`` may stand for ``toylib/io.py``.
-    - Every line it cites next to a file name was shown to the model from that file.
+    - Every line it cites was shown to the model, from the file it is cited from.
 
     Example, with lines 10-20 of ``a.py`` in the prompt: "see a.py:12" is grounded;
     "see a.py:99", "lines 40-44 of a.py" and "see a.py:12 and b.py" are not.
@@ -146,26 +186,26 @@ def is_grounded(answer: str, context: Sequence[Retrieved]) -> bool:
     for c in context:
         shown.setdefault(c.file, set()).update(range(c.shown[0], c.shown[1] + 1))
     known = [re.escape(file) for file in sorted(shown, key=len, reverse=True)]
-    path = rf"(?<![\w/.-])(?:{'|'.join([*known, _FILE])})(?![\w/])"
-    # ponytail: reads line numbers right before or after a file name, on the same line of
-    # text. "a.py does it. See line 99" is not read as a citation of line 99.
-    citation = (
-        rf"(?:\b[Ll]ines? *{_LINES}{_OF})?({path})"
-        rf"(?:[`*\])]*(?::|#|[ ,:(]*(?:\w+ ){{0,2}}[Ll]ines? *){_LINES}(?!{_OF}{path}))?"
-    )
-    cited = False
-    for before, name, after in re.findall(citation, re.sub(r"\w+://\S+", "", answer)):
+    names, cited = _citations(answer, rf"(?<![\w/.-])(?:{'|'.join([*known, _FILE])})(?![\w/])")
+
+    def files(name: str) -> list[str]:
         name = name.removeprefix("./")
-        files = [file for file in shown if file == name or file.endswith(f"/{name}")]
-        if not files:
-            return False
-        cited = cited or name in shown
-        for lines in re.findall(rf"{_RANGE}|{_LINE}", f"{before} , {after}"):
-            numbers = [int(n) for n in re.findall(r"\d+", lines)]
-            start, end = numbers[0], numbers[-1]
-            if start > end or not any(shown[f].issuperset(range(start, end + 1)) for f in files):
-                return False
-    return cited
+        return [file for file in shown if file == name or file.endswith(f"/{name}")]
+
+    def was_shown(lines: str, owners: list[str]) -> bool:
+        numbers = [int(n) for n in re.findall(r"\d+", lines)]
+        wanted = range(numbers[0], numbers[-1] + 1)
+        return len(wanted) > 0 and any(
+            shown[file].issuperset(wanted) for name in owners for file in files(name)
+        )
+
+    return (
+        any(name.removeprefix("./") in shown for name in names)
+        and all(files(name) for name in names)
+        and all(
+            was_shown(m, owners) for text, owners in cited if owners for m in re.findall(_ONE, text)
+        )
+    )
 
 
 def bootstrap_ci(

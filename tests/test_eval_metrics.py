@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import time
 
 import pytest
 from metrics import (
@@ -161,6 +162,32 @@ def test_correctness_is_the_share_of_facts_and_zero_on_contradiction() -> None:
         ("See toylib/io.py:10-12, 40-44.", False),
         ("See `toylib/io.py` (lines 12 and 99).", False),
         ("toylib/io.py:12, 3 functions call it.", True),
+        ("1) See toylib/io.py:12, 2) it returns.", True),
+        ("It fails at toylib/io.py, line 12, 422.", True),
+        ("See toylib/io.py:12-14, 3-4 times.", True),
+        # the lines further from the file name
+        ("In `toylib/io.py`, `load` (lines 12-14).", True),
+        ("In `toylib/io.py`, `load` (lines 40-44).", False),
+        ("`toylib/io.py` (function `load`, lines 40-44)", False),
+        ("`toylib/io.py` - lines 40-44", False),
+        ("`toylib/io.py` **(lines 40-44)**", False),
+        ("`toylib/io.py` [lines 40-44]", False),
+        ("`toylib/io.py` (40-44)", False),
+        ("`toylib/io.py` (12-14)", True),
+        ("`toylib/io.py` (L40-L44)", False),
+        ("| `toylib/io.py` | 40-44 | opens it |", False),
+        ("| `toylib/io.py` | 12-14 | opens it |", True),
+        ("`toylib/io.py` (3-5 functions)", True),
+        ("toylib/io.py (line 12 and line 99)", False),
+        ("toylib/io.py, lines 12-14 and lines 40-44", False),
+        ("Lines 40-44 of the `load` function in `toylib/io.py`", False),
+        ("Lines 12-14 of the `load` function in `toylib/io.py`", True),
+        ("**File:** `toylib/io.py`\n**Lines:** 40-44", False),
+        ("**File:** `toylib/io.py`\n**Lines:** 12-14", True),
+        ("In `toylib/io.py`:\n- `load` (line 12)\n- `save` (line 99)", False),
+        ("`toylib/io.py` does it. See line 99.", False),
+        ("On line 99, `toylib/io.py` does it.", False),
+        ("`toylib/io.py` has 99 lines, 3 of them matter.", True),
         # files outside the context
         ("See toylib/io.py:12 and other/missing.py:5.", False),
         ("See toylib/io.py:12 and `other/missing.py`.", False),
@@ -196,6 +223,23 @@ def test_lines_must_be_in_the_file_they_are_cited_from() -> None:
     assert is_grounded("Line 12 of toylib/io.py calls line 41 of toylib/util.py", [HIT, other])
     assert not is_grounded("Line 41 of toylib/io.py calls toylib/util.py", [HIT, other])
     assert not is_grounded("toylib/io.py calls it from line 12 of toylib/util.py", [HIT, other])
+
+
+def test_each_line_belongs_to_the_nearest_file() -> None:
+    other = _chunk("save", span=(40, 45), file="toylib/util.py")
+    both = [HIT, other]
+    assert is_grounded("`toylib/io.py`: `load` (line 12). `toylib/util.py`: `save` (line 41)", both)
+    assert not is_grounded(
+        "`toylib/io.py`: `load` (line 41). `toylib/util.py`: `save` (line 12)", both
+    )
+    assert is_grounded("First `toylib/io.py`.\nThen `save` at line 41 (`toylib/util.py`).", both)
+
+
+@pytest.mark.parametrize("text", ["a", "_", "a/", "a.", "line 1 ", "12-14, ", "a.py ", "`*"])
+def test_a_long_answer_is_checked_quickly(text: str) -> None:
+    start = time.perf_counter()
+    is_grounded("toylib/io.py:12 " + text * 50_000, [HIT])
+    assert time.perf_counter() - start < 5
 
 
 def test_grounded_reads_paths_with_unusual_characters() -> None:

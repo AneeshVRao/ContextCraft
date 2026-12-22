@@ -28,7 +28,7 @@ from uuid import UUID
 
 from metrics import Retrieved
 from pydantic import BaseModel, StrictBool
-from questions import Question, QuestionSet, check_corpus, load_questions
+from questions import QuestionSet, check_corpus, checklist_line, load_questions
 from report import report
 from tenacity import RetryError
 
@@ -100,6 +100,7 @@ class Budget:
     limit: int
     per_minute: float | None = None
     used: int = 0
+    waited: float = 0.0  # seconds spent on pacing, which is not part of any latency
     _last: float | None = None
 
     def require(self, calls: int) -> None:
@@ -112,7 +113,9 @@ class Budget:
         if self.per_minute and self._last is not None:
             wait = self._last + 60 / self.per_minute - time.perf_counter()
             if wait > 0:
+                start = time.perf_counter()
                 await asyncio.sleep(wait)
+                self.waited += time.perf_counter() - start
 
     async def take(self) -> None:
         """Wait for the next free slot and count one request."""
@@ -133,6 +136,7 @@ def count_requests(
     """Make every request of *provider* take from *budget* first, its retries included."""
     if isinstance(provider, GeminiLLM | GeminiEmbedder):
         # One SDK call is one request; the product's wrappers retry by calling it again.
+        # ponytail: with aiohttp installed, the SDK also resends once after a lost connection.
         models = provider.client.aio.models
 
         def counted(send: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
@@ -160,8 +164,9 @@ def read_rows(path: Path) -> list[dict[str, Any]]:
     """The stored rows, without a last line that a killed run left half-written."""
     if not path.exists():
         return []
-    # Not splitlines(): it also splits at characters that an answer may contain.
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n")[:-1]]
+    # As bytes: the cut can be inside a character, and str.splitlines() also splits at
+    # characters that an answer may contain.
+    return [json.loads(line) for line in path.read_bytes().split(b"\n")[:-1]]
 
 
 def append_row(path: Path, row: dict[str, Any]) -> None:
@@ -210,15 +215,8 @@ def check_questions(out: Path, qs: QuestionSet) -> None:
 def unverified(qs: QuestionSet, verify: Path) -> list[str]:
     """Ids of the questions without a ticked line in *verify* that shows them as they are now."""
     text = verify.read_text(encoding="utf-8") if verify.exists() else ""
-    ticked = re.findall(r"^ *[-*+] \[[xX]\] (.*)", text, re.M)
-
-    def shown(q: Question, line: str) -> bool:
-        lines = [f"{loc.file}:{loc.lines[0]}-{loc.lines[1]}" for loc in q.expected if loc.lines]
-        return re.match(rf"\W*{re.escape(q.id)}\b", line) is not None and all(
-            part in line for part in (q.question, *q.answer, *lines)
-        )
-
-    return [q.id for q in qs.questions if not any(shown(q, line) for line in ticked)]
+    ticked = set(re.findall(r"^ *[-*+] \[[xX]\] (.*?) *$", text, re.M))
+    return [q.id for q in qs.questions if checklist_line(q, qs.corpus.commit or "") not in ticked]
 
 
 def claim_out_dir(out: Path, qs: QuestionSet, repo: Repository) -> None:
@@ -415,8 +413,8 @@ async def retrieve(
             top_k = RERANK_POOL if rerank else TOP_K
             modes: dict[str, SearchMode] = {"fts": "fts", "vector": "vector"}
             if rerank:
-                await rerank_budget.ready()  # before the clock starts: pacing is not latency
-            start = time.perf_counter()
+                await rerank_budget.ready()  # so that only retries wait during the search
+            start, waited = time.perf_counter(), rerank_budget.waited
             results = await hybrid_search(
                 vector,
                 q.question,
@@ -436,6 +434,7 @@ async def retrieve(
                 assert reranker is not None
                 results = await reranker.rerank(q.question, results, TOP_K)
                 results = down_weight_tests(results)
+                latency -= rerank_budget.waited - waited
         latency += time.perf_counter() - start
         row = {
             "slice": name,
@@ -570,7 +569,11 @@ async def run(args: argparse.Namespace, qs: QuestionSet) -> None:
         RerankerUnavailableError,
         RetryError,
     ) as exc:
-        reason = exc.last_attempt.exception() if isinstance(exc, RetryError) else exc
+        reason: BaseException | None = exc
+        if isinstance(exc, RetryError):
+            reason = exc.last_attempt.exception()
+        elif isinstance(exc.__cause__, BudgetReachedError):  # hidden by the product's reranker
+            reason = exc.__cause__
         sys.exit(f"Stopped: {reason}. Results so far are saved; run the same command to continue.")
     finally:
         await close_pool()

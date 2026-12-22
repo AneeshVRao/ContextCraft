@@ -75,6 +75,26 @@ def load_questions(path: Path) -> QuestionSet:
     return QuestionSet.model_validate_json(path.read_text(encoding="utf-8"))
 
 
+def checklist_line(q: Question, commit: str) -> str:
+    """The line of VERIFY.md after its checkbox: everything that is asked and scored."""
+    code = f"https://github.com/fastapi/fastapi/blob/{commit}"
+    places = []
+    for loc in q.expected:
+        if loc.lines is None:
+            places.append(f"[`{loc.file}`]({code}/{loc.file})")
+            continue
+        first, last = loc.lines
+        link = f"{code}/{loc.file}#L{first}-L{last}"
+        places.append(f"[`{loc.file}:{first}-{last}`]({link}) `{loc.symbol}`")
+    facts = " ".join(f"({i}) {fact}." for i, fact in enumerate(q.answer, start=1))
+    source = "own" if q.source == "own" else f"[thread]({q.source})"
+    note = f" **Note:** {q.notes}" if q.notes else ""
+    return (
+        f"**{q.id}** ({source}) {q.question} **Open:** "
+        f"{(' and ' if q.all_required else ' or ').join(places)} **Facts:** {facts}{note}"
+    )
+
+
 def _symbols(node: ast.AST, cls: str | None = None) -> Iterator[tuple[str, int, int]]:
     """(name, first line, last line) of functions, classes, ``Class.method`` and
     module-level names. Nested functions belong to the function around them."""

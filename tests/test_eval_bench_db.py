@@ -20,6 +20,7 @@ from questions import load_questions
 from contextcraft.config import settings
 from contextcraft.db import chunks_repo
 from contextcraft.db.connection import close_pool, get_pool, run_migrations
+from contextcraft.db.graph_repo import run_graph_migration
 from contextcraft.models import ChunkType, CodeChunk, Language, Repository, SearchResult
 
 QS = load_questions(Path(__file__).parent / "fixtures" / "eval_questions.json")
@@ -28,6 +29,7 @@ QS = load_questions(Path(__file__).parent / "fixtures" / "eval_questions.json")
 @pytest.fixture
 async def repo(database: None, tmp_path: Path) -> AsyncIterator[Repository]:
     await run_migrations()
+    await run_graph_migration()
     repo = await chunks_repo.upsert_repository(
         name=f"bench-test-{uuid4().hex[:8]}",
         local_path=str(tmp_path / uuid4().hex),
