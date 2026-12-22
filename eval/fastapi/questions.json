@@ -1,0 +1,1816 @@
+{
+  "corpus": {
+    "name": "FastAPI 0.167.0",
+    "commit": "db70c3c1a3369c2a0ae26ceb92239abaf305e17b",
+    "library_prefix": "fastapi/"
+  },
+  "questions": [
+    {
+      "id": "fa-001",
+      "split": "test",
+      "type": "where-is-it-defined",
+      "phrasing": "code-terms",
+      "question": "The docs page asks for /api/v1/api/v1/openapi.json when I use root_path. Where does the root path get added to the openapi.json address?",
+      "source": "https://github.com/fastapi/fastapi/discussions/9018",
+      "expected": [
+        {
+          "file": "fastapi/applications.py",
+          "symbol": "FastAPI.setup",
+          "lines": [
+            1166,
+            1178
+          ]
+        }
+      ],
+      "answer": [
+        "FastAPI.setup() registers the docs page, and its swagger_ui_html handler builds the address",
+        "the address is root_path from the request scope followed by self.openapi_url",
+        "so a prefix that is in both root_path and openapi_url appears twice"
+      ]
+    },
+    {
+      "id": "fa-003",
+      "split": "test",
+      "type": "where-is-it-defined",
+      "phrasing": "code-terms",
+      "question": "Where is the error 'Invalid args for response field! Hint: check that ... is a valid Pydantic field type' raised?",
+      "source": "https://github.com/fastapi/fastapi/discussions/9043",
+      "expected": [
+        {
+          "file": "fastapi/utils.py",
+          "symbol": "create_model_field",
+          "lines": [
+            58,
+            77
+          ]
+        }
+      ],
+      "answer": [
+        "create_model_field() in fastapi/utils.py raises it as a FastAPIError",
+        "it is raised when Pydantic can't build a schema for the type (PydanticSchemaGenerationError)"
+      ]
+    },
+    {
+      "id": "fa-004",
+      "split": "test",
+      "type": "where-is-it-defined",
+      "phrasing": "code-terms",
+      "question": "Where does FastAPI stop a newline in the event or id field of a ServerSentEvent from injecting extra SSE lines?",
+      "source": "https://github.com/fastapi/fastapi/issues/15188",
+      "expected": [
+        {
+          "file": "fastapi/sse.py",
+          "symbol": "_check_single_line",
+          "lines": [
+            36,
+            39
+          ]
+        },
+        {
+          "file": "fastapi/sse.py",
+          "symbol": "_check_id_valid",
+          "lines": [
+            46,
+            49
+          ]
+        },
+        {
+          "file": "fastapi/sse.py",
+          "symbol": "ServerSentEvent",
+          "lines": [
+            97,
+            122
+          ]
+        },
+        {
+          "file": "fastapi/sse.py",
+          "symbol": "_check_event_single_line",
+          "lines": [
+            42,
+            43
+          ]
+        }
+      ],
+      "answer": [
+        "_check_single_line() in fastapi/sse.py raises a ValueError if the value contains \\r or \\n",
+        "it runs as a validator on the event and id fields of ServerSentEvent"
+      ]
+    },
+    {
+      "id": "fa-005",
+      "split": "test",
+      "type": "where-is-it-defined",
+      "phrasing": "code-terms",
+      "question": "Where is the max_body_size option of a FastAPI app applied to incoming requests?",
+      "source": "https://github.com/fastapi/fastapi/issues/16338",
+      "expected": [
+        {
+          "file": "fastapi/applications.py",
+          "symbol": "FastAPI.build_middleware_stack",
+          "lines": [
+            1072,
+            1077
+          ]
+        },
+        {
+          "file": "fastapi/_body_limit.py",
+          "symbol": "AppBodyLimitMiddleware",
+          "lines": [
+            74,
+            101
+          ]
+        },
+        {
+          "file": "fastapi/_body_limit.py",
+          "symbol": "wrap_app_with_body_limit",
+          "lines": [
+            53,
+            58
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "APIRouter.__init__",
+          "lines": [
+            2719,
+            2723
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "APIRoute.__init__",
+          "lines": [
+            1324,
+            1326
+          ]
+        }
+      ],
+      "answer": [
+        "FastAPI.build_middleware_stack() adds AppBodyLimitMiddleware with the app's max_body_size",
+        "that middleware sits outside the user's middleware",
+        "it uses wrap_app_with_body_limit(), which wraps the app in Starlette's RequestBodyLimitMiddleware, or does nothing when the limit is None"
+      ]
+    },
+    {
+      "id": "fa-006",
+      "split": "test",
+      "type": "where-is-it-defined",
+      "phrasing": "everyday",
+      "question": "Where does the redirect come from when there's a missing trailing slash in the call, and how do I prevent it?",
+      "source": "https://github.com/fastapi/fastapi/discussions/7298",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "APIRouter.app",
+          "lines": [
+            2981,
+            3012
+          ]
+        }
+      ],
+      "answer": [
+        "APIRouter.app() sends it, after no route matched the path as given",
+        "it adds or removes the trailing slash, and redirects if a route matches the changed path",
+        "FastAPI(redirect_slashes=False) turns it off"
+      ],
+      "notes": "redirect_slashes=False on an included router has no effect; only the app's own setting is read."
+    },
+    {
+      "id": "fa-007",
+      "split": "test",
+      "type": "where-is-it-defined",
+      "phrasing": "everyday",
+      "question": "I want to send a 204 response from my delete method. Where does the framework make sure the response has no body?",
+      "source": "https://github.com/fastapi/fastapi/discussions/8010",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "get_request_handler",
+          "lines": [
+            811,
+            813
+          ]
+        },
+        {
+          "file": "fastapi/utils.py",
+          "symbol": "is_body_allowed_for_status_code",
+          "lines": [
+            26,
+            40
+          ]
+        }
+      ],
+      "answer": [
+        "get_request_handler() sets the response body to empty bytes when the status code doesn't allow a body",
+        "is_body_allowed_for_status_code() decides that, and 204 is one of the codes without a body"
+      ]
+    },
+    {
+      "id": "fa-008",
+      "split": "test",
+      "type": "where-is-it-defined",
+      "phrasing": "everyday",
+      "question": "Where does the default 422 response in the docs come from, and how can I disable it?",
+      "source": "https://github.com/fastapi/fastapi/discussions/6695",
+      "expected": [
+        {
+          "file": "fastapi/openapi/utils.py",
+          "symbol": "get_openapi_path",
+          "lines": [
+            509,
+            528
+          ]
+        }
+      ],
+      "answer": [
+        "get_openapi_path() adds it to every operation that has parameters or a request body",
+        "it is left out if the operation already documents a 422, 4XX or default response",
+        "so declaring one of those in responses keeps it out"
+      ]
+    },
+    {
+      "id": "fa-002",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "Which third party sites do the /docs and /redoc pages load things from by default, and can that be changed?",
+      "source": "https://github.com/fastapi/fastapi/discussions/8980",
+      "expected": [
+        {
+          "file": "fastapi/openapi/docs.py",
+          "symbol": "get_swagger_ui_html",
+          "lines": [
+            67,
+            100
+          ]
+        },
+        {
+          "file": "fastapi/openapi/docs.py",
+          "symbol": "get_redoc_html",
+          "lines": [
+            224,
+            252
+          ]
+        }
+      ],
+      "answer": [
+        "the JavaScript and CSS come from cdn.jsdelivr.net",
+        "the favicon comes from fastapi.tiangolo.com",
+        "/redoc also loads fonts from Google Fonts",
+        "the JavaScript, CSS and favicon addresses are parameters of get_swagger_ui_html() and get_redoc_html(), so they can be replaced"
+      ],
+      "notes": "Either page's function counts as a hit. The fonts address is not a parameter; with_google_fonts=False turns the fonts off."
+    },
+    {
+      "id": "fa-009",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "Does the HTTPBearer security scheme return a 403 or a 401 when the authorization header is missing or malformed?",
+      "source": "https://github.com/fastapi/fastapi/discussions/9130",
+      "expected": [
+        {
+          "file": "fastapi/security/http.py",
+          "symbol": "HTTPBase.make_not_authenticated_error",
+          "lines": [
+            87,
+            92
+          ]
+        }
+      ],
+      "answer": [
+        "it returns 401, not 403",
+        "that is so for a missing header and for a malformed one (no credentials, or a scheme other than Bearer)"
+      ],
+      "notes": "HTTPBearer.__call__ only calls this inherited method, so it doesn't show the status code by itself."
+    },
+    {
+      "id": "fa-010",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "Body() accepts a media_type argument, but is the request body always parsed as JSON? What decides it?",
+      "source": "https://github.com/fastapi/fastapi/discussions/9159",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "get_request_handler",
+          "lines": [
+            477,
+            495
+          ]
+        }
+      ],
+      "answer": [
+        "the Content-Type header of the request decides it, not the media_type argument",
+        "application/json and application/*+json are parsed as JSON",
+        "any other content type is passed on as raw bytes",
+        "a missing Content-Type is only parsed as JSON when strict_content_type is off"
+      ]
+    },
+    {
+      "id": "fa-011",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "I have a dependency that modifies the request body. Which runs first, the dependency or the validation of the body?",
+      "source": "https://github.com/fastapi/fastapi/discussions/15823",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "solve_dependencies",
+          "lines": [
+            711,
+            834
+          ]
+        }
+      ],
+      "answer": [
+        "the dependencies run first",
+        "the endpoint's own parameters, including the body, are validated after them",
+        "the body was read and parsed before both, and that same parsed value is validated"
+      ]
+    },
+    {
+      "id": "fa-012",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "Does the code after the yield in my database session dependency run before or after the response is sent, and can I change that?",
+      "source": "https://github.com/fastapi/fastapi/discussions/14151",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "request_response",
+          "lines": [
+            155,
+            168
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/models.py",
+          "symbol": "_get_computed_scope",
+          "lines": [
+            240,
+            245
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "solve_dependencies",
+          "lines": [
+            772,
+            783
+          ]
+        }
+      ],
+      "answer": [
+        "by default it runs after the response is sent",
+        "a dependency with yield gets the 'request' scope unless another one is set",
+        "with scope='function' it runs after the endpoint returns but before the response is sent"
+      ]
+    },
+    {
+      "id": "fa-013",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "If the same class is used as a dependency in several places of the dependency tree, is it created every time, or is it a singleton?",
+      "source": "https://github.com/fastapi/fastapi/discussions/8054",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "solve_dependencies",
+          "lines": [
+            767,
+            799
+          ]
+        }
+      ],
+      "answer": [
+        "it is created once per request, and the cached result is reused within that request",
+        "by default it isn't a singleton: each request creates it again",
+        "use_cache=False creates it every time"
+      ],
+      "notes": "Depends(scope='lifespan') does share one instance between requests, so the second fact says \"by default\"."
+    },
+    {
+      "id": "fa-014",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "I declared a dependency for the whole router. How can I access its value inside a route?",
+      "source": "https://github.com/fastapi/fastapi/discussions/8810",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "solve_dependencies",
+          "lines": [
+            767,
+            799
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "get_parameterless_sub_dependant",
+          "lines": [
+            165,
+            189
+          ]
+        }
+      ],
+      "answer": [
+        "its return value is not passed to the route, because a router level dependency has no parameter name",
+        "declare the same dependency as a parameter of the route to get the value",
+        "it won't run twice, since the result is cached for the request"
+      ]
+    },
+    {
+      "id": "fa-015",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "How do I pass a list in the query parameters, with the same name repeated in the URL?",
+      "source": "https://github.com/fastapi/fastapi/discussions/8225",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "analyze_param",
+          "lines": [
+            530,
+            545
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "_get_multidict_value",
+          "lines": [
+            881,
+            909
+          ]
+        }
+      ],
+      "answer": [
+        "declare the parameter with Query()",
+        "a list without Query() is taken as the request body",
+        "with a list type, all the repeated values are collected with getlist()"
+      ]
+    },
+    {
+      "id": "fa-016",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "My endpoint can return a 418, but the docs only list 200 and 422. How do I include other status codes?",
+      "source": "https://github.com/fastapi/fastapi/discussions/9124",
+      "expected": [
+        {
+          "file": "fastapi/openapi/utils.py",
+          "symbol": "get_openapi_path",
+          "lines": [
+            465,
+            508
+          ]
+        }
+      ],
+      "answer": [
+        "list them in the responses argument of the route, router or app",
+        "each entry is added to the operation, with a schema if it has a model",
+        "exceptions raised in the code are not detected"
+      ]
+    },
+    {
+      "id": "fa-017",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "How can I log more info on the server about why a request got a 422?",
+      "source": "https://github.com/fastapi/fastapi/discussions/6678",
+      "expected": [
+        {
+          "file": "fastapi/exceptions.py",
+          "symbol": "RequestValidationError",
+          "lines": [
+            212,
+            221
+          ]
+        },
+        {
+          "file": "fastapi/exception_handlers.py",
+          "symbol": "request_validation_exception_handler",
+          "lines": [
+            20,
+            26
+          ]
+        },
+        {
+          "file": "fastapi/exceptions.py",
+          "symbol": "ValidationException",
+          "lines": [
+            174,
+            209
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "get_request_handler",
+          "lines": [
+            815,
+            822
+          ]
+        },
+        {
+          "file": "fastapi/applications.py",
+          "symbol": "FastAPI.__init__",
+          "lines": [
+            1028,
+            1030
+          ]
+        }
+      ],
+      "answer": [
+        "a failed request raises RequestValidationError, which has the errors in errors() and the received body in body",
+        "the default handler only returns the errors as JSON, it doesn't log them",
+        "register your own exception handler for RequestValidationError and log there"
+      ],
+      "notes": "With OpenTelemetry on, _validation_failed() also emits a log event with the number of errors."
+    },
+    {
+      "id": "fa-018",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "Is the return type annotation used as the response_model?",
+      "source": "https://github.com/fastapi/fastapi/discussions/8247",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "_populate_api_route_state",
+          "lines": [
+            1177,
+            1198
+          ]
+        }
+      ],
+      "answer": [
+        "yes, when response_model isn't given",
+        "an explicit response_model takes priority, and response_model=None turns it off"
+      ]
+    },
+    {
+      "id": "fa-019",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "What keeps a server-sent events connection open while the generator has nothing to send?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "get_request_handler",
+          "lines": [
+            648,
+            670
+          ]
+        },
+        {
+          "file": "fastapi/sse.py",
+          "symbol": "_PING_INTERVAL",
+          "lines": [
+            241,
+            241
+          ]
+        },
+        {
+          "file": "fastapi/sse.py",
+          "symbol": "KEEPALIVE_COMMENT",
+          "lines": [
+            237,
+            237
+          ]
+        }
+      ],
+      "answer": [
+        "a keepalive comment (': ping') is sent when there is no data for a while",
+        "the interval is 15 seconds"
+      ]
+    },
+    {
+      "id": "fa-020",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "How does Depends know if a decorated callable is a plain function or a generator?",
+      "source": "https://github.com/fastapi/fastapi/discussions/9885",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/models.py",
+          "symbol": "_is_gen_callable_cached",
+          "lines": [
+            143,
+            163
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/models.py",
+          "symbol": "_is_async_gen_callable_cached",
+          "lines": [
+            173,
+            193
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/models.py",
+          "symbol": "_unwrapped_call",
+          "lines": [
+            22,
+            26
+          ]
+        }
+      ],
+      "answer": [
+        "it checks with inspect.isgeneratorfunction() and inspect.isasyncgenfunction()",
+        "it checks both the callable itself and the function it wraps, found with inspect.unwrap()"
+      ]
+    },
+    {
+      "id": "fa-021",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "What happens with a dependency whose type annotations are only imported under if TYPE_CHECKING, on Python 3.14 and before?",
+      "source": "https://github.com/fastapi/fastapi/discussions/14784",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "_get_signature",
+          "lines": [
+            260,
+            272
+          ]
+        }
+      ],
+      "answer": [
+        "the signature is first read with the annotations evaluated (eval_str=True)",
+        "if that raises a NameError, it is read again without evaluating them",
+        "on Python 3.14 the second try uses Format.FORWARDREF"
+      ]
+    },
+    {
+      "id": "fa-022",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "If a field is left empty in an HTML form, is the empty string treated as a missing value?",
+      "source": "https://github.com/fastapi/fastapi/discussions/12377",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "_get_multidict_value",
+          "lines": [
+            881,
+            909
+          ]
+        }
+      ],
+      "answer": [
+        "yes, an empty string in form data counts as not sent",
+        "the default is then used, or a 'field required' error is given if there is none"
+      ]
+    },
+    {
+      "id": "fa-023",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "Can I use a pydantic model with form data, and how are its fields read from the form?",
+      "source": "https://github.com/fastapi/fastapi/discussions/5951",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "_get_form_models",
+          "lines": [
+            1099,
+            1109
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "_extract_form_model",
+          "lines": [
+            1215,
+            1229
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "_extract_form_items",
+          "lines": [
+            1148,
+            1163
+          ]
+        }
+      ],
+      "answer": [
+        "yes, declare the parameter with the model as its type and Form()",
+        "each field of the model is read from the form by its alias"
+      ]
+    },
+    {
+      "id": "fa-024",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "Is there a way to use pydantic models for the query params of a GET request?",
+      "source": "https://github.com/fastapi/fastapi/discussions/8143",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "_request_param_model_to_args",
+          "lines": [
+            936,
+            1004
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "_get_param_model",
+          "lines": [
+            212,
+            218
+          ]
+        }
+      ],
+      "answer": [
+        "yes, declare the parameter with the model as its type and Query()",
+        "each field of the model is read from the query string by its alias"
+      ]
+    },
+    {
+      "id": "fa-025",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "Can a query parameter have multiple aliases, and which one is used if the request has more than one of them?",
+      "source": "https://github.com/fastapi/fastapi/discussions/7233",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "_get_param_aliases",
+          "lines": [
+            1509,
+            1541
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "request_params_to_args",
+          "lines": [
+            1018,
+            1023
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "_request_param_model_to_args",
+          "lines": [
+            955,
+            961
+          ]
+        }
+      ],
+      "answer": [
+        "yes, with validation_alias=AliasChoices(...)",
+        "the first alias in the declared order that is present in the request is used"
+      ]
+    },
+    {
+      "id": "fa-026",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "How can one endpoint be used by multiple routes when a path parameter is only in some of the paths?",
+      "source": "https://github.com/fastapi/fastapi/discussions/9278",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "analyze_param",
+          "lines": [
+            530,
+            556
+          ]
+        }
+      ],
+      "answer": [
+        "each route analyses the function again with the names in its own path",
+        "if the name is in the path, it is a required path parameter and its default is ignored",
+        "if it isn't, a simple type becomes a query parameter with its default"
+      ],
+      "notes": "With an explicit Path() inside Annotated, a default value is an error on the routes that have the parameter. So is an explicit Query() for it."
+    },
+    {
+      "id": "fa-027",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "Can Annotated dependencies be used in the dependencies list of a route, like dependencies=[getAdminDep]?",
+      "source": "https://github.com/fastapi/fastapi/discussions/9654",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "get_parameterless_sub_dependant",
+          "lines": [
+            165,
+            189
+          ]
+        }
+      ],
+      "answer": [
+        "yes, an Annotated type that contains Depends() is accepted there",
+        "the Depends() is taken out of the annotation and used like one given directly"
+      ]
+    },
+    {
+      "id": "fa-028",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "How do I get all the paths of a router, including those of the routers it includes?",
+      "source": "https://github.com/fastapi/fastapi/discussions/15782",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "iter_route_contexts",
+          "lines": [
+            1984,
+            1995
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "RouteContext",
+          "lines": [
+            1679,
+            1718
+          ]
+        }
+      ],
+      "answer": [
+        "use iter_route_contexts() from fastapi.routing on the router's routes",
+        "each result has a path that includes the prefixes",
+        "an included router is stored as a single entry in routes, so reading routes directly doesn't show its paths"
+      ]
+    },
+    {
+      "id": "fa-029",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "With app.frontend(), when does an unknown path return index.html and when is it a 404?",
+      "source": "https://github.com/fastapi/fastapi/issues/16010",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "_FrontendStaticFiles.get_response",
+          "lines": [
+            2102,
+            2131
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "_is_frontend_navigation_request",
+          "lines": [
+            2196,
+            2203
+          ]
+        }
+      ],
+      "answer": [
+        "index.html is returned with status 200 when fallback is 'index.html', or when it is 'auto', index.html exists and there is no 404.html",
+        "only if the request accepts HTML (text/html or application/xhtml+xml in Accept)",
+        "with a 404.html fallback, that page is returned with status 404 instead",
+        "otherwise it is a 404"
+      ]
+    },
+    {
+      "id": "fa-030",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "Is there a way to hide some query parameters from the OpenAPI specs but still have them available in the code?",
+      "source": "https://github.com/fastapi/fastapi/discussions/7341",
+      "expected": [
+        {
+          "file": "fastapi/openapi/utils.py",
+          "symbol": "_get_openapi_operation_parameters",
+          "lines": [
+            176,
+            178
+          ]
+        }
+      ],
+      "answer": [
+        "yes, set include_in_schema=False on the parameter",
+        "the parameter is skipped when the OpenAPI parameters are generated",
+        "reading and validating it from the request doesn't change"
+      ]
+    },
+    {
+      "id": "fa-031",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "code-terms",
+      "question": "Does a lifespan set on an APIRouter run when the router is included in the app?",
+      "source": "https://github.com/fastapi/fastapi/discussions/9664",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "APIRouter.include_router",
+          "lines": [
+            3657,
+            3664
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "_merge_lifespan_context",
+          "lines": [
+            254,
+            271
+          ]
+        }
+      ],
+      "answer": [
+        "yes, include_router() merges the router's lifespan into the parent's",
+        "the router's lifespan starts after the parent's and ends before it"
+      ]
+    },
+    {
+      "id": "fa-058",
+      "split": "test",
+      "type": "how-does-it-work",
+      "phrasing": "everyday",
+      "question": "When I replace a dependency in my tests, how is the replacement found, and are its own parameters read from the request?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "solve_dependencies",
+          "lines": [
+            733,
+            762
+          ]
+        }
+      ],
+      "answer": [
+        "the original function is looked up in the app's dependency_overrides",
+        "the replacement's signature is analysed with get_dependant() while handling the request",
+        "so its own query, path, header and cookie parameters and its sub-dependencies are read from the request"
+      ],
+      "notes": "Body parameters of the replacement are different: they fail with a 422 if the route itself declares no body."
+    },
+    {
+      "id": "fa-032",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "code-terms",
+      "question": "Why does HTTPBasic(auto_error=False) still raise a 401 when the credentials are malformed?",
+      "source": "https://github.com/fastapi/fastapi/issues/16822",
+      "expected": [
+        {
+          "file": "fastapi/security/http.py",
+          "symbol": "HTTPBasic.__call__",
+          "lines": [
+            204,
+            221
+          ]
+        }
+      ],
+      "answer": [
+        "auto_error is only checked when the header is missing or the scheme isn't basic",
+        "credentials that can't be decoded from base64 always raise the 401",
+        "so do credentials without a ':' separator"
+      ]
+    },
+    {
+      "id": "fa-033",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "everyday",
+      "question": "Why are null values discarded from the examples in my OpenAPI spec?",
+      "source": "https://github.com/fastapi/fastapi/discussions/8401",
+      "expected": [
+        {
+          "file": "fastapi/openapi/utils.py",
+          "symbol": "get_openapi",
+          "lines": [
+            663,
+            663
+          ]
+        },
+        {
+          "file": "fastapi/encoders.py",
+          "symbol": "jsonable_encoder",
+          "lines": [
+            281,
+            317
+          ]
+        }
+      ],
+      "answer": [
+        "the whole finished document goes through jsonable_encoder() with exclude_none=True",
+        "that removes every dictionary entry whose value is None, not only unset OpenAPI fields",
+        "examples are part of the document, so their nulls are removed too"
+      ]
+    },
+    {
+      "id": "fa-034",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "everyday",
+      "question": "Why is a huge request body fully read before my auth dependency can reject the unauthenticated request?",
+      "source": "https://github.com/fastapi/fastapi/discussions/16883",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "get_request_handler",
+          "lines": [
+            467,
+            542
+          ]
+        }
+      ],
+      "answer": [
+        "the request handler reads and parses the body first",
+        "only then does it run the dependencies, in solve_dependencies()",
+        "so the auth dependency can only reject the request after the whole body has been read"
+      ]
+    },
+    {
+      "id": "fa-035",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "everyday",
+      "question": "Why is a header I set on the temporal response ignored when an exception is raised?",
+      "source": "https://github.com/fastapi/fastapi/discussions/13127",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "get_request_handler",
+          "lines": [
+            769,
+            814
+          ]
+        },
+        {
+          "file": "fastapi/exception_handlers.py",
+          "symbol": "http_exception_handler",
+          "lines": [
+            11,
+            17
+          ]
+        }
+      ],
+      "answer": [
+        "the headers of the temporal response are only copied after the endpoint has returned normally",
+        "for an exception, the handler creates a new response",
+        "that response only has the headers given to the exception"
+      ]
+    },
+    {
+      "id": "fa-036",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "code-terms",
+      "question": "Why is raising an HTTPException not handled by my general exception handler for Exception?",
+      "source": "https://github.com/fastapi/fastapi/discussions/9478",
+      "expected": [
+        {
+          "file": "fastapi/applications.py",
+          "symbol": "FastAPI.build_middleware_stack",
+          "lines": [
+            1062,
+            1084
+          ]
+        },
+        {
+          "file": "fastapi/applications.py",
+          "symbol": "FastAPI.__init__",
+          "lines": [
+            1024,
+            1030
+          ]
+        }
+      ],
+      "answer": [
+        "a handler for Exception (or 500) is given to ServerErrorMiddleware, the outermost layer",
+        "all other handlers go to ExceptionMiddleware, further inside",
+        "FastAPI registers its own handler for HTTPException, so it becomes a response before reaching the general handler"
+      ]
+    },
+    {
+      "id": "fa-037",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "everyday",
+      "question": "Why is data that I fetched from the DB, and that is already validated, validated again in the response?",
+      "source": "https://github.com/fastapi/fastapi/discussions/9059",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "serialize_response",
+          "lines": [
+            336,
+            376
+          ]
+        }
+      ],
+      "answer": [
+        "serialize_response() always validates the returned content when there is a response model",
+        "it doesn't check whether the data was already validated"
+      ]
+    },
+    {
+      "id": "fa-038",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "everyday",
+      "question": "Why does my endpoint that isn't async have a race condition on shared data?",
+      "source": "https://github.com/fastapi/fastapi/discussions/13778",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "run_endpoint_function",
+          "lines": [
+            379,
+            392
+          ]
+        }
+      ],
+      "answer": [
+        "an endpoint that isn't async is run in a thread pool",
+        "so several requests can run it at the same time in different threads"
+      ]
+    },
+    {
+      "id": "fa-039",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "everyday",
+      "question": "Why does the same model get two schemas in the docs, one for input and one for output?",
+      "source": "https://github.com/fastapi/fastapi/discussions/10019",
+      "expected": [
+        {
+          "file": "fastapi/_compat/v2.py",
+          "symbol": "get_definitions",
+          "lines": [
+            309,
+            370
+          ]
+        },
+        {
+          "file": "fastapi/_compat/v2.py",
+          "symbol": "get_schema_from_model_field",
+          "lines": [
+            278,
+            306
+          ]
+        }
+      ],
+      "answer": [
+        "schemas are generated in validation mode for input and serialization mode for output",
+        "there are two schemas only when the two versions differ, for example because of a computed field, or of defaults when Pydantic's json_schema_serialization_defaults_required is on"
+      ],
+      "notes": "Less sure: FastAPI's docs and the thread say a default value alone is enough. At this commit with Pydantic 2.14.1 it isn't (tested): the model gets one schema."
+    },
+    {
+      "id": "fa-040",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "code-terms",
+      "question": "Why is a route still served after I remove it from APIRouter.routes of an included router?",
+      "source": "https://github.com/fastapi/fastapi/issues/16301",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "_IncludedRouter.effective_candidates",
+          "lines": [
+            1737,
+            1760
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "APIRouter._get_routes_version",
+          "lines": [
+            2798,
+            2809
+          ]
+        }
+      ],
+      "answer": [
+        "an included router keeps a cached list of its resolved routes",
+        "the list is only rebuilt when the router's routes version changes",
+        "methods such as add_api_route() and include_router() change the version, but editing the list directly doesn't"
+      ]
+    },
+    {
+      "id": "fa-041",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "code-terms",
+      "question": "Why does jsonable_encoder ignore include and exclude for a nested dictionary?",
+      "source": "https://github.com/fastapi/fastapi/discussions/15961",
+      "expected": [
+        {
+          "file": "fastapi/encoders.py",
+          "symbol": "jsonable_encoder",
+          "lines": [
+            281,
+            334
+          ]
+        }
+      ],
+      "answer": [
+        "for a dictionary, include and exclude only filter its top-level keys",
+        "the recursive call for each value doesn't pass include and exclude on"
+      ]
+    },
+    {
+      "id": "fa-042",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "code-terms",
+      "question": "Why can a broken optional orjson or ujson install break importing fastapi.responses?",
+      "source": "https://github.com/fastapi/fastapi/issues/15535",
+      "expected": [
+        {
+          "file": "fastapi/responses.py",
+          "symbol": "orjson",
+          "lines": [
+            34,
+            34
+          ]
+        },
+        {
+          "file": "fastapi/responses.py",
+          "symbol": "ujson",
+          "lines": [
+            28,
+            28
+          ]
+        }
+      ],
+      "answer": [
+        "the module imports both packages when it is loaded",
+        "it only catches ModuleNotFoundError, for a package that isn't installed",
+        "a broken install that raises another ImportError is not caught, so the import of fastapi.responses fails"
+      ],
+      "notes": "Less sure: that a broken install raises another ImportError comes from the issue; the code only shows what is caught."
+    },
+    {
+      "id": "fa-043",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "code-terms",
+      "question": "Why do custom APIRoute classes with an explicit constructor fail with an unexpected strict_content_type argument?",
+      "source": "https://github.com/fastapi/fastapi/issues/15503",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "APIRouter.add_api_route",
+          "lines": [
+            3207,
+            3263
+          ]
+        }
+      ],
+      "answer": [
+        "add_api_route() creates the route with the router's route_class and passes every option by name",
+        "strict_content_type is always passed, so a constructor without it raises a TypeError"
+      ]
+    },
+    {
+      "id": "fa-044",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "code-terms",
+      "question": "Why does contextmanager_in_threadpool create a new CapacityLimiter for the exit of a sync dependency?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/concurrency.py",
+          "symbol": "contextmanager_in_threadpool",
+          "lines": [
+            25,
+            53
+          ]
+        }
+      ],
+      "answer": [
+        "so that __exit__ never has to wait for a free thread in the shared pool",
+        "waiting could cause race conditions or deadlocks if the context manager has its own pool, such as database connections"
+      ],
+      "notes": "The reason is only in the comment inside this function; the code shows what it does, not why."
+    },
+    {
+      "id": "fa-045",
+      "split": "test",
+      "type": "why-does-it-do-this",
+      "phrasing": "code-terms",
+      "question": "Why is AsyncExitStackMiddleware placed inside the user's middleware and not outside it?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/applications.py",
+          "symbol": "FastAPI.build_middleware_stack",
+          "lines": [
+            1079,
+            1105
+          ]
+        }
+      ],
+      "answer": [
+        "user middleware can copy the contextvars context by running the app in a new task group",
+        "placed inside, the exit stack uses the same context as the rest of the request"
+      ],
+      "notes": "Less sure: from the code comment, which also says the placement is no longer strictly needed."
+    },
+    {
+      "id": "fa-046",
+      "split": "test",
+      "type": "what-calls-it",
+      "phrasing": "code-terms",
+      "question": "Which functions call get_body_size_limit, and which limit wins?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "_RouterIncludeContext.for_include",
+          "lines": [
+            1449,
+            1453
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "_RouterIncludeContext.combine",
+          "lines": [
+            1483,
+            1485
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "_EffectiveRouteContext.from_api_route",
+          "lines": [
+            1598,
+            1600
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "APIRouter.add_api_route",
+          "lines": [
+            3259,
+            3259
+          ]
+        }
+      ],
+      "answer": [
+        "_RouterIncludeContext.for_include() and combine() call it for included routers",
+        "_EffectiveRouteContext.from_api_route() calls it for a route of an included router",
+        "APIRouter.add_api_route() calls it for a route of the router itself",
+        "the first limit that isn't None wins, the most specific one first"
+      ],
+      "notes": "Any one caller counts as a hit."
+    },
+    {
+      "id": "fa-047",
+      "split": "test",
+      "type": "what-calls-it",
+      "phrasing": "code-terms",
+      "question": "What calls _solve_generator, and when?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "solve_dependencies",
+          "lines": [
+            772,
+            783
+          ]
+        }
+      ],
+      "answer": [
+        "solve_dependencies() calls it",
+        "it does so for dependencies that are sync or async generators and aren't cached yet"
+      ]
+    },
+    {
+      "id": "fa-048",
+      "split": "test",
+      "type": "what-calls-it",
+      "phrasing": "code-terms",
+      "question": "Which security classes use get_authorization_scheme_param to split the Authorization header?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/security/http.py",
+          "symbol": "HTTPBase.__call__",
+          "lines": [
+            94,
+            104
+          ]
+        },
+        {
+          "file": "fastapi/security/http.py",
+          "symbol": "HTTPBasic.__call__",
+          "lines": [
+            204,
+            221
+          ]
+        },
+        {
+          "file": "fastapi/security/http.py",
+          "symbol": "HTTPBearer.__call__",
+          "lines": [
+            305,
+            320
+          ]
+        },
+        {
+          "file": "fastapi/security/http.py",
+          "symbol": "HTTPDigest.__call__",
+          "lines": [
+            408,
+            423
+          ]
+        },
+        {
+          "file": "fastapi/security/oauth2.py",
+          "symbol": "OAuth2PasswordBearer.__call__",
+          "lines": [
+            536,
+            544
+          ]
+        },
+        {
+          "file": "fastapi/security/oauth2.py",
+          "symbol": "OAuth2AuthorizationCodeBearer.__call__",
+          "lines": [
+            642,
+            650
+          ]
+        }
+      ],
+      "answer": [
+        "HTTPBase, HTTPBasic, HTTPBearer and HTTPDigest in security/http.py",
+        "OAuth2PasswordBearer and OAuth2AuthorizationCodeBearer in security/oauth2.py"
+      ],
+      "notes": "Any one caller counts as a hit."
+    },
+    {
+      "id": "fa-049",
+      "split": "test",
+      "type": "what-calls-it",
+      "phrasing": "code-terms",
+      "question": "From which two places is _extract_form_body called?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "request_body_to_args",
+          "lines": [
+            1250,
+            1263
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "_extract_form_model",
+          "lines": [
+            1224,
+            1229
+          ]
+        }
+      ],
+      "all_required": true,
+      "answer": [
+        "request_body_to_args() calls it for the form fields that aren't form models",
+        "_extract_form_model() calls it for the fields of a form model"
+      ]
+    },
+    {
+      "id": "fa-050",
+      "split": "test",
+      "type": "what-calls-it",
+      "phrasing": "code-terms",
+      "question": "Where is contextmanager_in_threadpool used?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "_solve_generator",
+          "lines": [
+            659,
+            660
+          ]
+        }
+      ],
+      "answer": [
+        "_solve_generator() in dependencies/utils.py uses it",
+        "it is used for sync dependencies with yield, to run them in the thread pool"
+      ]
+    },
+    {
+      "id": "fa-051",
+      "split": "test",
+      "type": "what-calls-it",
+      "phrasing": "code-terms",
+      "question": "What calls _merge_lifespan_context?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/applications.py",
+          "symbol": "FastAPI.__init__",
+          "lines": [
+            1021,
+            1023
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "APIRouter.include_router",
+          "lines": [
+            3661,
+            3664
+          ]
+        }
+      ],
+      "all_required": true,
+      "answer": [
+        "FastAPI.__init__() calls it, to put the lifespan dependencies around the app's lifespan",
+        "APIRouter.include_router() calls it, to add the included router's lifespan"
+      ]
+    },
+    {
+      "id": "fa-052",
+      "split": "test",
+      "type": "what-calls-it",
+      "phrasing": "code-terms",
+      "question": "What calls _extract_endpoint_context, and what is the result used for?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "get_request_handler",
+          "lines": [
+            455,
+            465
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "get_websocket_app",
+          "lines": [
+            840,
+            848
+          ]
+        }
+      ],
+      "all_required": true,
+      "answer": [
+        "get_request_handler() calls it for HTTP endpoints",
+        "get_websocket_app() calls it for WebSocket endpoints",
+        "the file, line and function name are put in validation errors"
+      ]
+    },
+    {
+      "id": "fa-053",
+      "split": "test",
+      "type": "multi-hop",
+      "phrasing": "code-terms",
+      "question": "Why is an explicit response_model ignored on streaming endpoints (JSONL and SSE), so that excluded fields are leaked?",
+      "source": "https://github.com/fastapi/fastapi/discussions/16382",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "_populate_api_route_state",
+          "lines": [
+            1177,
+            1219
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "get_request_handler",
+          "lines": [
+            549,
+            577
+          ]
+        }
+      ],
+      "all_required": true,
+      "answer": [
+        "the type of the stream items is only taken from the return annotation, and only when response_model isn't given",
+        "with an explicit response_model, stream_item_field stays None",
+        "each item is then only encoded with jsonable_encoder(), without validating or filtering it"
+      ]
+    },
+    {
+      "id": "fa-054",
+      "split": "test",
+      "type": "multi-hop",
+      "phrasing": "code-terms",
+      "question": "Why does OpenAPI drop callbacks that come from a router composed with include_router()?",
+      "source": "https://github.com/fastapi/fastapi/discussions/16859",
+      "expected": [
+        {
+          "file": "fastapi/openapi/utils.py",
+          "symbol": "get_openapi_path",
+          "lines": [
+            378,
+            394
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "APIRouter.include_router",
+          "lines": [
+            3638,
+            3656
+          ]
+        }
+      ],
+      "all_required": true,
+      "answer": [
+        "get_openapi_path() only documents the callbacks that are APIRoute objects",
+        "include_router() adds a single _IncludedRouter object to routes, not the routes themselves",
+        "that object isn't an APIRoute, so it is skipped without a warning"
+      ]
+    },
+    {
+      "id": "fa-055",
+      "split": "test",
+      "type": "multi-hop",
+      "phrasing": "everyday",
+      "question": "When someone opens the docs, which code builds the API schema, and is it built again each time?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/applications.py",
+          "symbol": "FastAPI.openapi",
+          "lines": [
+            1127,
+            1146
+          ]
+        },
+        {
+          "file": "fastapi/openapi/utils.py",
+          "symbol": "get_openapi",
+          "lines": [
+            594,
+            663
+          ]
+        }
+      ],
+      "all_required": true,
+      "answer": [
+        "the openapi.json route calls FastAPI.openapi()",
+        "that keeps the schema in openapi_schema, and builds it again only if the routes have changed",
+        "get_openapi() in openapi/utils.py builds it, by going through all the routes"
+      ]
+    },
+    {
+      "id": "fa-056",
+      "split": "test",
+      "type": "multi-hop",
+      "phrasing": "everyday",
+      "question": "How does a wrong value in the URL's query string end up as a 422 response with a list of errors?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "get_request_handler",
+          "lines": [
+            815,
+            822
+          ]
+        },
+        {
+          "file": "fastapi/exception_handlers.py",
+          "symbol": "request_validation_exception_handler",
+          "lines": [
+            20,
+            26
+          ]
+        }
+      ],
+      "all_required": true,
+      "answer": [
+        "the parameters are validated while solving the dependencies, and all the errors are collected",
+        "if there are errors, the request handler raises RequestValidationError and the endpoint isn't called",
+        "request_validation_exception_handler() turns it into a 422 JSON response with the errors in detail"
+      ]
+    },
+    {
+      "id": "fa-057",
+      "split": "test",
+      "type": "multi-hop",
+      "phrasing": "code-terms",
+      "question": "How do the scopes given to Security() reach the SecurityScopes parameter of a sub-dependency?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "get_dependant",
+          "lines": [
+            389,
+            402
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "solve_dependencies",
+          "lines": [
+            847,
+            850
+          ]
+        }
+      ],
+      "all_required": true,
+      "answer": [
+        "get_dependant() stores the scopes of each Security() on its sub-dependant, plus those of its parents",
+        "_get_oauth_scopes() joins the parent's and its own scopes without duplicates",
+        "solve_dependencies() creates SecurityScopes from them for the parameter with that type"
+      ]
+    },
+    {
+      "id": "fa-059",
+      "split": "test",
+      "type": "multi-hop",
+      "phrasing": "code-terms",
+      "question": "How does a request get the value of a dependency with scope='lifespan'?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "APIRouter._lifespan_dependencies",
+          "lines": [
+            2773,
+            2793
+          ]
+        },
+        {
+          "file": "fastapi/dependencies/utils.py",
+          "symbol": "solve_dependencies",
+          "lines": [
+            715,
+            729
+          ]
+        }
+      ],
+      "all_required": true,
+      "answer": [
+        "at startup, _lifespan_dependencies() finds and runs these dependencies for all the routes",
+        "the values are kept in a cache in the lifespan state, together with the app that owns it",
+        "for a request, solve_dependencies() takes the value from that cache instead of calling the dependency"
+      ]
+    },
+    {
+      "id": "fa-060",
+      "split": "test",
+      "type": "multi-hop",
+      "phrasing": "code-terms",
+      "question": "Why is ORJSONResponse deprecated, and what serializes the response faster now?",
+      "source": "own",
+      "expected": [
+        {
+          "file": "fastapi/responses.py",
+          "symbol": "ORJSONResponse",
+          "lines": [
+            78,
+            98
+          ]
+        },
+        {
+          "file": "fastapi/routing.py",
+          "symbol": "get_request_handler",
+          "lines": [
+            782,
+            809
+          ]
+        }
+      ],
+      "all_required": true,
+      "answer": [
+        "FastAPI now serializes straight to JSON bytes with Pydantic, so a custom response class isn't needed",
+        "this happens when there is a return type or response model and no custom response class is set",
+        "get_request_handler() then calls serialize_response() with dump_json=True and sends the bytes as they are"
+      ],
+      "notes": "Less sure: no code says why the class is deprecated, only its docstring and the deprecation message do. So the docstring is listed, as the one exception to the code-only rule. It nearly answers the question alone, so requiring both places is debatable."
+    }
+  ]
+}

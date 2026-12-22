@@ -128,6 +128,34 @@ RRF alone has the best faithfulness at about 1.6 s lower P50.
 
 ---
 
+## FastAPI benchmark (no results yet)
+
+A larger benchmark on code this project was not built on: 60 questions about FastAPI 0.167.0. The
+method and rules are in `eval/fastapi/PROTOCOL.md`.
+
+> Questions drafted by Claude (Claude Code) from real FastAPI GitHub threads; ground truth verified
+> line by line by the author.
+
+The author's check is pending (`eval/fastapi/VERIFY.md`), and nothing is run before it is done. 44
+of the questions come from GitHub threads; the other 16 are Claude's own.
+
+Limitations known before the run:
+
+- **Only library code under `fastapi/` counts as a hit.** The index also holds FastAPI's tests and
+  doc examples. One that answers a question is still a miss, because the questions ask how the
+  library itself works, and because nobody could list every test and example that answers one. So
+  the retrieval scores are stricter than what a user would call useful. Answer correctness doesn't
+  depend on this.
+- **Documentation inside the library doesn't count either.** An expected location is code that
+  implements the behaviour. A docstring or the description of a parameter that answers the question
+  is a miss, which can understate retrieval. One question (fa-060) lists a docstring, because no code
+  states that fact.
+- **Five known issues are left as they are for the first run,** in search, the parser and the
+  handling of very long chunks. They are pre-registered in the protocol, with a re-run planned after
+  the search fixes and another after long functions and classes are split.
+
+---
+
 ## Reproducing
 
 These numbers are for commit `82ea2de`. Later commits change some chunks (field-group
