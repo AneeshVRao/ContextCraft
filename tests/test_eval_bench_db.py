@@ -10,13 +10,11 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from uuid import uuid4
 
-import asyncpg
 import bench
 import pytest
 from bench import Budget, retrieve
 from questions import load_questions
 
-from contextcraft.config import settings
 from contextcraft.db import chunks_repo
 from contextcraft.db.connection import close_pool, run_migrations
 from contextcraft.models import ChunkType, CodeChunk, Language, Repository, SearchResult
@@ -25,12 +23,7 @@ QS = load_questions(Path(__file__).parent / "fixtures" / "eval_questions.json")
 
 
 @pytest.fixture
-async def repo(tmp_path: Path) -> AsyncIterator[Repository]:
-    try:
-        conn = await asyncpg.connect(settings.database_url, timeout=3)
-        await conn.close()
-    except (OSError, asyncpg.PostgresError, TimeoutError):
-        pytest.skip("Postgres not reachable")
+async def repo(database: None, tmp_path: Path) -> AsyncIterator[Repository]:
     await run_migrations()
     repo = await chunks_repo.upsert_repository(
         name=f"bench-test-{uuid4().hex[:8]}",
