@@ -22,10 +22,15 @@ What is measured, how, and the rules that keep the result honest. The code is in
   - `exact`: everything again, with that same exact scan.
 
   `library` against `exact` shows what the distractors cost. `exact` against `full` shows what the
-  approximate index costs. `library` against `full` mixes the two.
+  approximate index costs. `library` against `full` mixes the two. The report gives both paired
+  differences. If an exact or library-only search returns fewer chunks than it must, the run stops
+  with an error: that is a fault, not a miss.
+- Postgres plans every search for its own question (`plan_cache_mode = force_custom_plan`), as it
+  does for `contextcraft ask`, which is a new process each time. On a connection that stays open
+  it may switch to a shared plan after 5 searches, which can be an exact scan.
 
-The runner refuses to start if the index or the checkout is at another commit, or if the repo is
-not fully embedded. `meta.json` in each results folder records the chunk count, the models, the
+The runner refuses to start if the index or the checkout is at another commit, if the checkout has
+edited or untracked files, or if the repo is not fully embedded. `meta.json` in each results folder records the chunk count, the models, the
 settings and the ContextCraft commit.
 
 ## Questions
@@ -54,7 +59,7 @@ A retrieved chunk matches an expected location when the file is the same and:
 
 - **function, method or class:** the qualified name (`Class.method`) is the same and the lines
   overlap;
-- **a piece of a split function:** the qualified name is the same;
+- **a piece of a split function:** the same, so only the piece with the expected lines counts;
 - **a group of fields of a class:** the class is expected and the lines overlap;
 - **module-level code:** the lines overlap.
 - **A method without its class:** in files the parser can't read fully, methods are stored without
@@ -69,7 +74,7 @@ question about its methods.
 |---|---|
 | `fts` | full-text only: Postgres `ts_rank` with the `english` configuration. This is **not BM25**, and a chunk only matches if it contains **every** word of the question (except stop words) |
 | `vector` | embeddings only |
-| `rrf` | both, merged with reciprocal rank fusion. The product default, and the baseline here |
+| `rrf` | both, merged with reciprocal rank fusion. The product's default without a Cohere key (with one, `ask` reranks), and the baseline here |
 | `rerank` | the top 20 of `rrf`, reordered by Cohere, top 10 kept |
 | `rerank_deps` | `rerank`, plus the code those chunks depend on |
 | `closed_book` | no search and no code: what the model remembers of FastAPI |
@@ -91,12 +96,32 @@ Definitions with worked examples are in [`metrics.py`](../metrics.py).
 | MRR@10 | 1 / rank of the first match, 0 if there is none in the top 10 |
 | Context hit | a match anywhere in the code given to the model, dependencies included |
 | Correct | key facts the answer states correctly / all key facts; 0 if it contradicts one |
-| Grounded | the answer names a file from its context, and the lines it cites are in a retrieved chunk. No LLM involved |
+| Grounded | the answer names a file from its context, no file outside it, and only lines the model was shown. No LLM involved |
 | Both | Correct × Grounded |
 | p50, p95 | time for search, reranking and expansion. Embedding the question is reported apart |
 
 `rerank_deps` adds its chunks after position 10, so its hit@k and MRR always equal those of
 `rerank`. Context hit is the number to compare there.
+
+### Grounded
+
+The check reads file names and the line numbers next to them, in the usual forms: `a.py:12-14`,
+`a.py#L12`, `a.py (lines 12 and 40)`, `a.py at line 12`, `lines 12-14 of a.py`.
+
+- At least one file must be named by its full path. After that, `io.py` may stand for
+  `toylib/io.py`.
+- The lines shown are those of the chunks in the prompt plus the few lines the product adds around
+  each one.
+- A code file or a `.md`, `.rst`, `.toml`, `.cfg` or `.ini` file outside the context makes the
+  answer ungrounded, even if it is only an example name such as `main.py`.
+- Not read as files: web addresses, `.json`, `.yaml` and `.html` names (often URL paths, such as
+  `/openapi.json`), and `.js` names without a folder (`Node.js`).
+- Not read as a citation: a line number in another sentence than its file.
+
+### Empty answers
+
+Gemini sometimes blocks a reply, which then has no text. The question is asked up to 3 times; after
+that the answer is stored as empty and scores 0 on every answer metric. The report counts them.
 
 ### Judge prompt
 
@@ -127,8 +152,9 @@ A reply in any other form is not scored; that question is asked again on the nex
 ## Rules
 
 1. **Freeze first.** The set is frozen once the author has ticked every box in `VERIFY.md` and
-   this file and the questions are merged. The runner refuses a set with unticked boxes. The
-   freeze commit is quoted in `BENCHMARK.md`.
+   this file and the questions are merged. The runner refuses the set unless every question has a
+   ticked line there that still shows its question, facts and lines as they are in
+   `questions.json`. The freeze commit is quoted in `BENCHMARK.md`.
 2. **Never tune against this set.** If a question's failure leads to a code change, it moves from
    the `test` split to `dev` and is logged below. Headline numbers use `test` only.
 3. **Corrections after the freeze** (a wrong line or fact) are logged below too, and every
@@ -164,9 +190,15 @@ python eval/bench.py report --out eval/results/DATE
 The results hold the answers and verdicts, not scores: `report` computes every score, so a fixed
 metric applies to all runs. It refuses results made with other questions.
 
-`retrieve` and `answer` use API quota. They stop at a call budget (`--max-embed`, `--max-rerank`,
-`--max-llm`) and continue where they stopped when the same command is run again. With 60
-questions, a full run needs 60 embedding, up to 180 rerank and 1,440 LLM calls.
+`retrieve` and `answer` use API quota. They stop at a request budget (`--max-embed`,
+`--max-rerank`, `--max-llm`) and continue where they stopped when the same command is run again.
+
+- **Every request counts, retries included**, also those the SDKs make by themselves.
+- **A budget is per command, not per day.** Running the same command again starts a new count, so
+  three runs with `--max-llm 480` can send 1,440 requests. Check the provider's dashboard before
+  you continue on the same day.
+- With 60 questions, a full run needs 60 embedding, up to 180 rerank and 1,440 LLM requests, plus
+  retries and repeated empty answers.
 
 ## Known limits
 
@@ -176,8 +208,9 @@ questions, a full run needs 60 embedding, up to 180 rerank and 1,440 LLM calls.
 - One repository, and ground truth drafted by one model and checked by one person.
 - The model has probably seen FastAPI in training. `closed_book` shows how much that is worth.
 - The judge is the same small model as the answerer.
-- The vector half of the search asks for 60 candidates, but pgvector's HNSW index returns about
-  40 with its default `ef_search`. That is how the product behaves, so it is measured as it is.
+- The vector half of the search asks for 60 candidates, but pgvector's `hnsw.ef_search` is at its
+  default, 40, which caps a search at 40 distinct vectors. Chunks with identical code share a
+  vector, so the number of chunks varies. That is how the product behaves, so it is measured as it is.
   A rebuilt index can return slightly different candidates, so a small before/after difference in
   `full` can come from that; `exact` doesn't have this problem.
 - Chunks with equal scores are ordered by an id that changes when the repo is indexed again.

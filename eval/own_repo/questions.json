@@ -32,9 +32,6 @@
       "expected": [
         {
           "file": "src/contextcraft/config.py"
-        },
-        {
-          "file": "src/contextcraft/parser/ast_parser.py"
         }
       ],
       "answer": [

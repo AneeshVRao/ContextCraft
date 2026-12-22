@@ -268,7 +268,8 @@ Design (my calls):
 - **What counts as a hit.**
   - A retrieved chunk matches an expected location when the file is equal and either:
     - the chunk is that symbol: name equal, with `Class.method` matching `name` +
-      `parent_name`, and PARTIAL chunks of it count; or
+      `parent_name`, and lines overlapping (so of a split function only the piece with the
+      expected lines counts); or
     - (module-level code only) the line ranges overlap.
   - Reason: plain line overlap would let a whole-class chunk "hit" every method question
     and inflate scores. The questions record symbols anyway.
@@ -282,6 +283,10 @@ Design (my calls):
   - `_search_one_repo` gets a `mode` parameter (`hybrid` | `vector` | `fts`) that drops one
     arm of the RRF, plus an optional `path_prefix` filter for the library-only slice. The
     defaults leave product behaviour unchanged; tests pin both.
+  - The benchmark's pool forces custom plans, because Postgres may switch a long-lived connection
+    to a shared plan after 5 runs of a query, and `contextcraft ask` never gets that far.
+    **To check in M1c:** `POST /ask` keeps one pool, so it probably does switch, and then
+    searches exactly and more slowly instead of through the HNSW index. Not tested yet.
   - Full-text is Postgres `ts_rank` with the `english` configuration, not true BM25
     (no BM25 term saturation or length normalisation), so it is reported as "full-text
     (ts_rank)". DESIGN.md explains the difference.
@@ -295,7 +300,7 @@ Design (my calls):
   - 10,000 bootstrap resamples of question indices, fixed seed, 95% percentile intervals,
     stdlib `random` only (no numpy).
   - LLM metrics are averaged over the 3 runs per question before resampling.
-  - Each config is compared with hybrid RRF, the default, and closed-book is compared with
+  - Each config is compared with hybrid RRF, the default without a Cohere key, and closed-book is compared with
     RRF on answer correctness. Each config's own CI is shown too.
 - **Answer correctness** (owner's rubric, written into `PROTOCOL.md`).
   - Each question's `answer` is a list of 2-4 key facts, drafted by Claude and
@@ -308,14 +313,15 @@ Design (my calls):
     model with no retrieved code, so the gap shows how much of the score is the model's
     memory of FastAPI. It has its own one-line prompt: the product prompt says to use only the
     provided code, so without code it would measure refusals.
-- **Grounded** (deterministic, no LLM): the answer names a file path present in its context,
-  and any line numbers it gives fall inside a context chunk of that file. Closed-book has no
+- **Grounded** (deterministic, no LLM): the answer names a file path present in its context and
+  no file outside it, and any line numbers it gives were shown to it. Closed-book has no
   context, so it gets no grounded score.
 - Reported per config: answer correctness, grounded, and both together.
 - **Quota safety.**
   - The runner is resumable: it skips (config, run, question) results already on disk.
-  - It counts calls per provider against `--max-embed/--max-llm/--max-rerank` and stops
-    cleanly at the budget.
+  - It counts requests per provider, retries included, against
+    `--max-embed/--max-llm/--max-rerank` and stops cleanly at the budget. The budget is per
+    command.
   - It paces to configurable per-minute limits (Cohere 10/min).
   - It refuses a partially embedded repo (M1a).
 - **Latency.**
@@ -506,3 +512,6 @@ floor applies and M1 moves a week; M5 and M6 are the buffer.
   as the control for the library slice; scores are computed by the report, not stored; and
   PROTOCOL.md states that full-text search needs every word of the question in one chunk, so
   `fts` returns nothing for many questions.
+- 2026-12-22 (M1b, after an independent check of the harness): folder search is exact by the way
+  its query is written; the citation check, the split-function rule and the request budgets are
+  stricter; an answer that is empty 3 times is stored and scores 0.

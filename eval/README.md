@@ -25,8 +25,10 @@ python eval/bench.py report --questions eval/own_repo/questions.json --out eval/
 ```
 
 `--configs rrf` limits a run to one configuration, which needs no Cohere key. A run that stops
-(budget, daily quota, network) continues when the same command is run again. Every call uses API
-quota; `--help` lists the limits.
+(budget, daily quota, network) continues when the same command is run again. Every request uses API
+quota. `--help` lists the limits: they include retries, and count per command, not per day.
+
+The checkout must be clean, apart from `eval/results/`: the prompt is built from the files on disk.
 
 ## Question format
 
@@ -51,6 +53,8 @@ location against the code, without a database or API calls.
 
 ## Changes to the own-repo questions
 
+- **2026-12-22:** `ast_parser.py` is no longer an accepted location for own-002 (the 800-token
+  limit): it never mentions the limit, so finding it was a false hit.
 - **2026-12-21:** the ground truths became lists of key facts, scored by the answer-correctness
   rubric in the protocol. The Q4 ground truth was wrong and is corrected: `--incremental` compares
   with the last indexed commit, not with `HEAD`. Answer scores are not comparable with the
