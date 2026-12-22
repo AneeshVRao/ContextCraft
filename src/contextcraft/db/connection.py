@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import asyncpg
 
@@ -49,6 +50,9 @@ async def get_pool() -> asyncpg.Pool:
     last_exc: Exception | None = None
     for attempt in range(1, 6):
         try:
+            url = urlsplit(settings.database_url)
+            if "@" not in url.netloc and "@" in url.path + url.fragment:
+                raise ValueError  # the password was cut, and the rest taken for the database
             _pool = await asyncpg.create_pool(
                 dsn=settings.database_url,
                 min_size=settings.db_min_connections,
@@ -59,6 +63,16 @@ async def get_pool() -> asyncpg.Pool:
             )
             logger.info("Database pool created (attempt %d)", attempt)
             return _pool
+
+        except ValueError:
+            # The URL parser quotes the piece it can't read, which can be a part of the
+            # password. "from None" keeps it out of tracebacks as well.
+            raise RuntimeError(
+                "Invalid database settings. CONTEXTCRAFT_DATABASE_URL must start with "
+                "postgresql:// and percent-encode special characters in the password (/ as %2F, "
+                "# as %23, ? as %3F). Or its options, or CONTEXTCRAFT_DB_MIN_CONNECTIONS and "
+                "_MAX_CONNECTIONS, are wrong."
+            ) from None
 
         except asyncpg.TooManyConnectionsError as exc:
             # This is a server-level "too many clients" error — retrying

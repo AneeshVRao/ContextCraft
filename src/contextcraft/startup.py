@@ -27,8 +27,8 @@ async def _check_postgres() -> None:
         pool = await get_pool()
     except RuntimeError as exc:
         msg = (
-            f"PostgreSQL unreachable at {settings.database_url!r}. "
-            "Is docker compose up? Original error: "
+            "PostgreSQL unreachable. Is docker compose up, and is "
+            "CONTEXTCRAFT_DATABASE_URL right? Original error: "
             f"{exc}"
         )
         raise RuntimeError(msg) from exc
