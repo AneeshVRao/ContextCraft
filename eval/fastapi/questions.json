@@ -166,14 +166,6 @@
             2981,
             3012
           ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.__init__",
-          "lines": [
-            399,
-            423
-          ]
         }
       ],
       "answer": [
@@ -370,14 +362,6 @@
             772,
             783
           ]
-        },
-        {
-          "file": "fastapi/param_functions.py",
-          "symbol": "Depends",
-          "lines": [
-            2426,
-            2451
-          ]
         }
       ],
       "answer": [
@@ -400,30 +384,6 @@
           "lines": [
             767,
             799
-          ]
-        },
-        {
-          "file": "fastapi/dependencies/models.py",
-          "symbol": "_get_cache_key",
-          "lines": [
-            87,
-            101
-          ]
-        },
-        {
-          "file": "fastapi/param_functions.py",
-          "symbol": "Depends",
-          "lines": [
-            2407,
-            2425
-          ]
-        },
-        {
-          "file": "fastapi/param_functions.py",
-          "symbol": "Security",
-          "lines": [
-            2557,
-            2573
           ]
         }
       ],
@@ -511,174 +471,13 @@
             465,
             508
           ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.__init__",
-          "lines": [
-            684,
-            699
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.include_router",
-          "lines": [
-            1610,
-            1625
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.get",
-          "lines": [
-            1920,
-            1929
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.put",
-          "lines": [
-            2319,
-            2328
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.post",
-          "lines": [
-            2723,
-            2732
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.delete",
-          "lines": [
-            3127,
-            3136
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.options",
-          "lines": [
-            3526,
-            3535
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.head",
-          "lines": [
-            3925,
-            3934
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.patch",
-          "lines": [
-            4324,
-            4333
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.trace",
-          "lines": [
-            4728,
-            4737
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.__init__",
-          "lines": [
-            2486,
-            2501
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.include_router",
-          "lines": [
-            3493,
-            3508
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.get",
-          "lines": [
-            3792,
-            3801
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.put",
-          "lines": [
-            4195,
-            4204
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.post",
-          "lines": [
-            4603,
-            4612
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.delete",
-          "lines": [
-            5011,
-            5020
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.options",
-          "lines": [
-            5414,
-            5423
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.head",
-          "lines": [
-            5817,
-            5826
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.patch",
-          "lines": [
-            6225,
-            6234
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.trace",
-          "lines": [
-            6633,
-            6642
-          ]
         }
       ],
       "answer": [
         "list them in the responses argument of the route, router or app",
         "each entry is added to the operation, with a schema if it has a model",
         "exceptions raised in the code are not detected"
-      ],
-      "notes": "The first place is the code. The others are the docs of the responses parameter of the app, the router and each route method; they come in two wordings, so checking one of each is enough."
+      ]
     },
     {
       "id": "fa-017",
@@ -750,14 +549,6 @@
           "lines": [
             1177,
             1198
-          ]
-        },
-        {
-          "file": "fastapi/utils.py",
-          "symbol": "_invalid_args_message",
-          "lines": [
-            47,
-            55
           ]
         }
       ],
@@ -1032,189 +823,12 @@
             165,
             189
           ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.__init__",
-          "lines": [
-            356,
-            378
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.websocket",
-          "lines": [
-            1517,
-            1528
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.include_router",
-          "lines": [
-            1582,
-            1609
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.get",
-          "lines": [
-            1867,
-            1878
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.put",
-          "lines": [
-            2266,
-            2277
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.post",
-          "lines": [
-            2670,
-            2681
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.delete",
-          "lines": [
-            3074,
-            3085
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.options",
-          "lines": [
-            3473,
-            3484
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.head",
-          "lines": [
-            3872,
-            3883
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.patch",
-          "lines": [
-            4271,
-            4282
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.trace",
-          "lines": [
-            4675,
-            4686
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.__init__",
-          "lines": [
-            2463,
-            2474
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.websocket",
-          "lines": [
-            3394,
-            3405
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.include_router",
-          "lines": [
-            3470,
-            3481
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.get",
-          "lines": [
-            3739,
-            3750
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.put",
-          "lines": [
-            4142,
-            4153
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.post",
-          "lines": [
-            4550,
-            4561
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.delete",
-          "lines": [
-            4958,
-            4969
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.options",
-          "lines": [
-            5361,
-            5372
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.head",
-          "lines": [
-            5764,
-            5775
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.patch",
-          "lines": [
-            6172,
-            6183
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.trace",
-          "lines": [
-            6580,
-            6591
-          ]
         }
       ],
       "answer": [
         "yes, an Annotated type that contains Depends() is accepted there",
         "the Depends() is taken out of the annotation and used like one given directly"
-      ],
-      "notes": "The first place is the code. The others are the docs of the dependencies parameter of the app, the router and each route method. They all name the same two forms, Depends() and Annotated, so checking one or two is enough."
+      ]
     },
     {
       "id": "fa-028",
@@ -1294,14 +908,6 @@
             176,
             178
           ]
-        },
-        {
-          "file": "fastapi/param_functions.py",
-          "symbol": "Query",
-          "lines": [
-            676,
-            689
-          ]
         }
       ],
       "answer": [
@@ -1354,14 +960,6 @@
           "lines": [
             733,
             762
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.__init__",
-          "lines": [
-            986,
-            1002
           ]
         }
       ],
@@ -1526,141 +1124,12 @@
             336,
             376
           ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.get",
-          "lines": [
-            1807,
-            1840
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.put",
-          "lines": [
-            2206,
-            2239
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.post",
-          "lines": [
-            2610,
-            2643
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.delete",
-          "lines": [
-            3014,
-            3047
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.options",
-          "lines": [
-            3413,
-            3446
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.head",
-          "lines": [
-            3812,
-            3845
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.patch",
-          "lines": [
-            4211,
-            4244
-          ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.trace",
-          "lines": [
-            4615,
-            4648
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.get",
-          "lines": [
-            3679,
-            3712
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.put",
-          "lines": [
-            4082,
-            4115
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.post",
-          "lines": [
-            4490,
-            4523
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.delete",
-          "lines": [
-            4898,
-            4931
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.options",
-          "lines": [
-            5301,
-            5334
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.head",
-          "lines": [
-            5704,
-            5737
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.patch",
-          "lines": [
-            6112,
-            6145
-          ]
-        },
-        {
-          "file": "fastapi/routing.py",
-          "symbol": "APIRouter.trace",
-          "lines": [
-            6520,
-            6553
-          ]
         }
       ],
       "answer": [
         "serialize_response() always validates the returned content when there is a response model",
         "it doesn't check whether the data was already validated"
-      ],
-      "notes": "The first place is the code. The others are the docs of the response_model parameter of each route method, which are all the same, so checking one is enough."
+      ]
     },
     {
       "id": "fa-038",
@@ -1707,21 +1176,13 @@
             278,
             306
           ]
-        },
-        {
-          "file": "fastapi/applications.py",
-          "symbol": "FastAPI.__init__",
-          "lines": [
-            784,
-            817
-          ]
         }
       ],
       "answer": [
         "schemas are generated in validation mode for input and serialization mode for output",
         "there are two schemas only when the two versions differ, for example because of a computed field, or of defaults when Pydantic's json_schema_serialization_defaults_required is on"
       ],
-      "notes": "Less sure: FastAPI's docs and the thread say a default value alone is enough. At this commit with Pydantic 2.14.1 it isn't (tested): the model gets one schema. The docs of separate_input_output_schemas are listed because they explain the split, although their example is that same one."
+      "notes": "Less sure: FastAPI's docs and the thread say a default value alone is enough. At this commit with Pydantic 2.14.1 it isn't (tested): the model gets one schema."
     },
     {
       "id": "fa-040",
@@ -1850,7 +1311,8 @@
       "answer": [
         "so that __exit__ never has to wait for a free thread in the shared pool",
         "waiting could cause race conditions or deadlocks if the context manager has its own pool, such as database connections"
-      ]
+      ],
+      "notes": "The reason is only in the comment inside this function; the code shows what it does, not why."
     },
     {
       "id": "fa-045",
@@ -2348,7 +1810,7 @@
         "this happens when there is a return type or response model and no custom response class is set",
         "get_request_handler() then calls serialize_response() with dump_json=True and sends the bytes as they are"
       ],
-      "notes": "Less sure: the docstring of ORJSONResponse nearly answers it alone, so requiring both places is debatable."
+      "notes": "Less sure: no code says why the class is deprecated, only its docstring and the deprecation message do. So the docstring is listed, as the one exception to the code-only rule. It nearly answers the question alone, so requiring both places is debatable."
     }
   ]
 }

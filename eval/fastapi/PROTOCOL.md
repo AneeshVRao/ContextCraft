@@ -82,13 +82,27 @@ when it answers the question.
   `library` against `exact` counts a chunk that pushes library code down as a distractor even if it
   answers the question. Correct is not affected: it scores the answer, wherever it came from.
 
-Inside `fastapi/`, a place is listed if it gives the main answer when read on its own. That includes
-the documentation of a parameter. Two things make some questions easier to hit than others:
+**Inside `fastapi/`, an expected location is code that implements what the question asks about.**
 
-- FastAPI repeats such docs in every route method, so fa-016, fa-027 and fa-037 list 16 to 22
-  copies. A script compared their text; the author checks a sample of them, not each copy.
-- `FastAPI.__init__` is one chunk of almost 1,000 lines, and finding it is a hit for seven
-  questions: fa-006, fa-016, fa-017, fa-027, fa-036, fa-039 and fa-058.
+- **Documentation doesn't count on its own:** no docstring, no `Doc()` text of a parameter, no error
+  message that only describes the behaviour. The reason is the one for doc examples: it says what
+  happens, not where or why.
+- A place with both code and documentation is listed for its code. The default value of a parameter
+  is code, but it is listed only where the value is the answer (fa-002).
+- A helper that no key fact is about is not listed, such as the function that builds the cache key
+  in fa-013.
+- **Exception:** if no code implements a key fact and only documentation states it, one such place
+  is listed. That is so for fa-060: only the docstring and the deprecation message of
+  `ORJSONResponse` say why it is deprecated. In fa-044 and fa-045 the reason is in a comment inside
+  the code that is listed anyway.
+
+**This rule can understate retrieval.** A search that finds the documentation of the right parameter
+has found something a user could use, and it still scores as a miss. It matters most for fa-016,
+fa-027 and fa-037, whose answers are also in the parameter docs of the app, the router and every
+route method (58 places, all misses).
+
+`FastAPI.__init__` is one chunk of almost 1,000 lines, so finding it says little about finding the
+right lines. It still counts for fa-017 and fa-036, and fa-051 needs it.
 
 A retrieved chunk matches an expected location when the file is the same and:
 
@@ -264,6 +278,28 @@ Known on 2026-12-22, before any configuration was run on these questions:
    embedded; a copy with made-up vectors for the missing chunks gave much the same: 36 / 44 / 60 for
    its own queries, 0 / 5 / 60 for the others. Real questions may differ: code vectors stood in for
    them in all of this.
+5. **Very long chunks are cut or left out.** The parser splits no function by size, and stores a
+   class whole besides its methods. Measured on 2026-12-22 on the stored chunks. Gemini's and
+   Cohere's tokenizers were not at hand, so the sizes are from two GPT tokenizers, which differ by
+   about 1% here:
+
+   | Chunk in `fastapi/` | Tokens | Embedding (limit 8,192) | Reranker (limit 4,096) | Prompt (budget 20,000) |
+   |---|---|---|---|---|
+   | class `FastAPI`, 5,077 lines | about 37,000 | cut to the first fifth or so | cut | never fits |
+   | class `APIRouter`, 4,582 lines | about 34,000 | cut to the first quarter or so | cut | never fits |
+   | `FastAPI.__init__`, 988 lines | about 7,200 | probably fits, but it is close | cut | fits if it comes early |
+
+   - **Embedding:** `gemini-embedding-2` drops what is over its limit without an error, according to
+     its docs. Both classes do have a stored vector.
+   - **Reranker:** Cohere cuts each document at 4,096 tokens by default, and the product doesn't
+     change that. In `FastAPI.__init__` the lines listed for fa-017, fa-036 and fa-051 start after
+     token 6,900, so the reranker never sees them.
+   - **Prompt:** a chunk is never cut there. The first one that doesn't fit is left out, **together
+     with every chunk ranked after it**. If the class `FastAPI` or `APIRouter` is ranked first, the
+     model gets no code at all. The prompt counts characters / 4, line numbers included, which
+     makes `FastAPI.__init__` 11,197 of the 20,000: it is left out if the chunks before it use more
+     than 8,803.
+   - Hit and MRR don't show what is left out of the prompt. Context hit does.
 
 **Plan:** the baseline runs with the code as it is. Fixes for 1, 2 and 4 are a separate milestone
 after it (M1c in the design doc), followed by a re-run on the same frozen set. They were decided
@@ -271,7 +307,7 @@ before any result, so rule 2 doesn't move questions to `dev` for them. Fix 1 nee
 matching: `websearch_to_tsquery` also joins words with AND by default. The candidate for 2 and 4 is
 pgvector's iterative scan, which goes on searching when the filter leaves too few rows, up to a
 limit.
-Issue 3 is not part of it.
+Issue 3 is not part of it. Issue 5 is left to M4 (below), which splits long functions.
 
 **Keep the database as it is until the re-run is done:** pgvector 0.8.2, and the same other
 repositories. pgvector 1.0 turns iterative scans on by default, and the Docker image tag
@@ -313,8 +349,9 @@ metric applies to all runs. It refuses results made with other questions.
 
 ## Known limits
 
-- The four "Known issues, pre-registered" above.
-- Only library code counts as a hit, so a test or doc example that answers a question is a miss.
+- The five "Known issues, pre-registered" above.
+- Only code in the library counts as a hit, so a test, a doc example or the documentation of a
+  parameter that answers a question is a miss.
 - One repository, and ground truth drafted by one model and checked by one person.
 - The model has probably seen FastAPI in training. `closed_book` shows how much that is worth.
 - The judge is the same small model as the answerer.

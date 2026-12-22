@@ -274,6 +274,9 @@ Design (my calls):
   - Only library code under `fastapi/` counts. Doc examples and tests that answer a question are
     misses: the questions ask how the library itself works, and a list of every test and example
     that answers one could never be complete. (Owner's decision, 2026-12-22.)
+  - Inside `fastapi/`, an expected location is code that implements the behaviour. Docstrings and
+    `Doc()` text don't count on their own, except where only documentation states a key fact
+    (fa-060). This can understate retrieval. (Owner's decision, 2026-12-22.)
   - Reason for matching symbols: plain line overlap would let a whole-class chunk "hit" every method question
     and inflate scores. The questions record symbols anyway.
 - **Metric definitions.**
@@ -437,6 +440,15 @@ Design (my calls):
   - A single statement over the limit stays whole.
 - **Expected cost.** FastAPI has 303 chunks over ~800 tokens, so re-embedding the new parts
   is roughly one day of quota.
+- **Long chunks are a known issue of the baseline** (number 5 in `PROTOCOL.md`). Splitting
+  `FastAPI.__init__` gives the lines that three questions need a chunk of their own. Three things are
+  not covered by the design above and need a decision when M4 starts:
+  - **Whole-class chunks** (`FastAPI` about 37,000 tokens, `APIRouter` about 34,000). Only functions
+    are split, so these would still be cut when embedded and never fit into the prompt.
+  - **The prompt builder stops at the first chunk that doesn't fit** and drops everything ranked
+    after it. Skipping only that chunk would keep the rest.
+  - **Part 1 keeps the whole signature.** For `FastAPI.__init__` that alone is about 5,900 tokens,
+    more than the reranker reads.
 - **Pre-registered.** M4 is planned before any external results exist, so it is not tuning
   against the set. `PROTOCOL.md` records that.
 - **"No regression".**
@@ -569,3 +581,7 @@ floor applies and M1 moves a week; M5 and M6 are the buffer.
   shared vector index is measured, pre-registered and added to M1c, not fixed now; findings 16, 17
   and 21 of the independent check are later work. The question set gained the library locations it
   was missing.
+- 2026-12-22: **decision by the owner:** expected locations are code that implements the behaviour.
+  Documentation doesn't count on its own, so 65 documentation-only places, one error message and one
+  helper (fa-013) left the question set. Very long chunks are pre-registered as known issue 5, to be
+  fixed in M4.
