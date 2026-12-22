@@ -6,6 +6,7 @@ Skipped when Postgres is unreachable (CI provides a pgvector service).
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from typing import Any
 from uuid import uuid4
 
 import asyncpg
@@ -135,10 +136,32 @@ async def test_path_prefix_keeps_only_that_folder(repo: Repository) -> None:
     assert await hybrid_search(_axis(0), "tokenizer", [repo.id], path_prefix="l_b/") == []
 
 
-async def test_path_prefix_search_is_exact(
-    repo: Repository, monkeypatch: pytest.MonkeyPatch
+class ExplainingPool:
+    """Runs the product's own SQL and keeps its plan."""
+
+    def __init__(self, conn: asyncpg.Connection) -> None:
+        self.conn = conn
+        self.plan = ""
+
+    async def fetch(self, sql: str, *args: Any) -> list[asyncpg.Record]:
+        self.plan = "\n".join(r[0] for r in await self.conn.fetch(f"EXPLAIN {sql}", *args))
+        return await self.conn.fetch(sql, *args)
+
+
+@pytest.mark.parametrize(
+    "planner",
+    [
+        {},
+        {"enable_sort": "off"},
+        {"enable_seqscan": "off"},
+        {"enable_sort": "off", "enable_seqscan": "off"},
+    ],
+    ids=lambda p: "+".join(p) or "default",
+)
+async def test_path_prefix_search_can_never_use_the_approximate_index(
+    repo: Repository, monkeypatch: pytest.MonkeyPatch, planner: dict[str, str]
 ) -> None:
-    """HNSW filters after picking ~40 candidates, so it could miss every chunk of a folder."""
+    """HNSW picks its candidates before the folder filter, so it could miss a whole folder."""
     outside = [
         _chunk(repo, i, f"x{i}").model_copy(update={"embedding": _mix(50 + i)}) for i in range(80)
     ]
@@ -150,17 +173,27 @@ async def test_path_prefix_search_is_exact(
     ]
     await chunks_repo.insert_chunks([*outside, *inside])
     await chunks_repo.create_hnsw_index()
-    # Without sorts the planner takes the HNSW index, as it does on a large table.
-    pool = await asyncpg.create_pool(
-        settings.database_url, min_size=1, max_size=1, server_settings={"enable_sort": "off"}
-    )
+    conn = await asyncpg.connect(settings.database_url, server_settings=planner)
+    pool = ExplainingPool(conn)
 
-    async def get_pool() -> asyncpg.Pool:
+    async def get_pool() -> ExplainingPool:
         return pool
 
     monkeypatch.setattr(hybrid, "get_pool", get_pool)
     try:
-        found = await hybrid_search(_axis(0), "zzz", [repo.id], mode="vector", path_prefix="lib/")
+        for mode in ("vector", "hybrid"):
+            found = await hybrid_search(_axis(0), "zzz", [repo.id], mode=mode, path_prefix="lib/")
+            assert "idx_chunks_embedding" not in pool.plan
+            assert {r.chunk.file_path for r in found} == {f"lib/m{i}.py" for i in range(3)}
+
+            found = await hybrid_search(
+                _axis(0), "zzz", [repo.id], top_k=60, mode=mode, path_prefix=""
+            )
+            assert "idx_chunks_embedding" not in pool.plan
+            assert len(found) == 60
+
+            if "enable_sort" in planner:  # the same settings do send the default search there
+                await hybrid_search(_axis(0), "zzz", [repo.id], mode=mode)
+                assert "idx_chunks_embedding" in pool.plan
     finally:
-        await pool.close()
-    assert {r.chunk.file_path for r in found} == {"lib/m0.py", "lib/m1.py", "lib/m2.py"}
+        await conn.close()

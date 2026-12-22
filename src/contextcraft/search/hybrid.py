@@ -47,18 +47,24 @@ async def _search_one_repo(
     in_folder = "" if path_prefix is None else "AND starts_with(file_path, $6)"
     vector_filter = in_folder if mode != "fts" else "AND FALSE"
     fts_filter = in_folder if mode != "vector" else "AND FALSE"
+    distance = "embedding <=> $1::vector"
+    if path_prefix is not None:
+        # The HNSW index caps a search at hnsw.ef_search (40) distinct vectors and only then
+        # applies the filters, so a folder could come back nearly empty. An index can only
+        # serve the exact expression it was built for: "+ 0" makes this an exact scan.
+        distance = f"({distance}) + 0"
 
     sql = f"""
         WITH vector_results AS (
             SELECT id,
                    ROW_NUMBER() OVER (
-                       ORDER BY embedding <=> $1::vector
+                       ORDER BY {distance}
                    ) AS rank
             FROM code_chunks
             WHERE repo_id = $2
               AND embedding IS NOT NULL
               {vector_filter}
-            ORDER BY embedding <=> $1::vector
+            ORDER BY {distance}
             LIMIT 60
         ),
         bm25_results AS (
@@ -95,14 +101,9 @@ async def _search_one_repo(
         LIMIT $4
         """
     args: list[Any] = [vec_str, repo_id, query_text, top_k, test_penalty]
-    if path_prefix is None:
-        rows = await pool.fetch(sql, *args)
-    else:
-        async with pool.acquire() as conn, conn.transaction():
-            # HNSW filters after picking its ~40 candidates, so a folder could come back
-            # nearly empty. Scan the repo exactly instead.
-            await conn.execute("SET LOCAL enable_indexscan = off")
-            rows = await conn.fetch(sql, *args, path_prefix)
+    if path_prefix is not None:
+        args.append(path_prefix)
+    rows = await pool.fetch(sql, *args)
 
     results: list[SearchResult] = []
     for rank_idx, row in enumerate(rows, start=1):
