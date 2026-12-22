@@ -386,6 +386,14 @@ on the same frozen set. `PROTOCOL.md` pre-registers them.
     what `relaxed_order` does.
   - pgvector 1.0 turns it on by default, and the image tag in `docker/docker-compose.yml` and CI
     isn't tied to a version. Pin it as part of this milestone, and don't pull it before the re-run.
+- **The reranker may not read long chunks to the end** (part of known issue 5). Raise its limit: call
+  Cohere's v2 API (`AsyncClientV2`) with `max_tokens_per_doc=32000`. (Owner's decision, 2026-12-22;
+  the value is my call.)
+  - 4,096 is only the default of that parameter. `rerank-v5.0-pro` has a context of 32,768 tokens for
+    the question and one document together, so 32,000 leaves 768 for the question.
+  - The product calls the v1 API, which doesn't have the parameter. What v1 does with a long document
+    is not clear from Cohere's docs.
+  - Still to check: the cost. Cohere's pricing page counts a document over 500 tokens as several.
 - **To check:** whether `POST /ask` switches to a shared plan (see M1b, "Configs use the product's
   own SQL").
 
@@ -424,8 +432,9 @@ Design (my calls):
 
 ### M4. Engineering debt, then a re-run
 
-Decided by the owner: enforce `max_chunk_tokens` by splitting oversized functions into
-PARTIAL chunks at statement boundaries; merge the duplicated provider factories and system
+Decided by the owner: enforce `max_chunk_tokens` by splitting oversized functions and classes
+into PARTIAL chunks at statement boundaries; let the prompt builder skip a chunk that doesn't fit
+instead of dropping everything after it; merge the duplicated provider factories and system
 prompt. Done when the M1 benchmark re-run shows no regression.
 
 Design (my calls):
@@ -433,22 +442,24 @@ Design (my calls):
 - **Tokens.** Estimated as `len(content) / 4`; no tokenizer dependency. Marked with a
   `ponytail:` comment naming the ceiling.
 - **Splitting.**
-  - Only function or method bodies over the limit are split, into consecutive groups of
+  - Function and method bodies over the limit are split into consecutive groups of
     top-level statements under the limit.
+  - Classes over the limit are split as well, so no chunk holds a whole long class (owner's
+    decision, 2026-12-22). In FastAPI that is 27 classes, among them `FastAPI` (about 37,000 tokens)
+    and `APIRouter` (about 34,000). Methods already have chunks of their own. Whether the parts of
+    the class repeat their code is decided in the M4 plan, before its re-run.
   - Part 1 keeps the signature and docstring. Every part keeps exact line numbers, the
     function's name and `parent_name`, and `chunk_type = partial`.
   - A single statement over the limit stays whole.
+- **Prompt builder.** It skips a chunk that doesn't fit into the budget and tries the next one
+  (owner's decision, 2026-12-22). The benchmark counts the chunks that fitted as the first
+  `in_context` of the list, so it must then store which ones fitted.
 - **Expected cost.** FastAPI has 303 chunks over ~800 tokens, so re-embedding the new parts
   is roughly one day of quota.
 - **Long chunks are a known issue of the baseline** (number 5 in `PROTOCOL.md`). Splitting
-  `FastAPI.__init__` gives the lines that three questions need a chunk of their own. Three things are
-  not covered by the design above and need a decision when M4 starts:
-  - **Whole-class chunks** (`FastAPI` about 37,000 tokens, `APIRouter` about 34,000). Only functions
-    are split, so these would still be cut when embedded and never fit into the prompt.
-  - **The prompt builder stops at the first chunk that doesn't fit** and drops everything ranked
-    after it. Skipping only that chunk would keep the rest.
-  - **Part 1 keeps the whole signature.** For `FastAPI.__init__` that alone is about 5,900 tokens,
-    more than the reranker reads.
+  `FastAPI.__init__` gives the lines that three questions need a chunk of their own. One thing is
+  still open for the M4 plan: part 1 keeps the whole signature, which for `FastAPI.__init__` is about
+  5,900 tokens, far over the limit.
 - **Pre-registered.** M4 is planned before any external results exist, so it is not tuning
   against the set. `PROTOCOL.md` records that.
 - **"No regression".**
@@ -585,3 +596,6 @@ floor applies and M1 moves a week; M5 and M6 are the buffer.
   Documentation doesn't count on its own, so 65 documentation-only places, one error message and one
   helper (fa-013) left the question set. Very long chunks are pre-registered as known issue 5, to be
   fixed in M4.
+- 2026-12-22: **decisions by the owner:** M4 also splits long classes, and the prompt builder skips a
+  chunk that doesn't fit; M1c raises the reranker's limit per document. All pre-registered in
+  PROTOCOL.md, before any benchmark result.

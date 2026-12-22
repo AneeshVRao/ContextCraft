@@ -108,7 +108,7 @@ A retrieved chunk matches an expected location when the file is the same and:
 
 - **function, method or class:** the qualified name (`Class.method`) is the same and the lines
   overlap;
-- **a piece of a split function:** the same, so only the piece with the expected lines counts;
+- **a piece of a split function or class:** the same, so only the piece with the expected lines counts;
 - **a group of fields of a class:** the class is expected and the lines overlap;
 - **module-level code:** the lines overlap.
 - **A method without its class:** in files the parser can't read fully, methods are stored without
@@ -283,17 +283,21 @@ Known on 2026-12-22, before any configuration was run on these questions:
    Cohere's tokenizers were not at hand, so the sizes are from two GPT tokenizers, which differ by
    about 1% here:
 
-   | Chunk in `fastapi/` | Tokens | Embedding (limit 8,192) | Reranker (limit 4,096) | Prompt (budget 20,000) |
+   | Chunk in `fastapi/` | Tokens | Embedding (limit 8,192) | Reranker (4,096 by default in v2) | Prompt (budget 20,000) |
    |---|---|---|---|---|
-   | class `FastAPI`, 5,077 lines | about 37,000 | cut to the first fifth or so | cut | never fits |
-   | class `APIRouter`, 4,582 lines | about 34,000 | cut to the first quarter or so | cut | never fits |
-   | `FastAPI.__init__`, 988 lines | about 7,200 | probably fits, but it is close | cut | fits if it comes early |
+   | class `FastAPI`, 5,077 lines | about 37,000 | cut to the first fifth or so | over | never fits |
+   | class `APIRouter`, 4,582 lines | about 34,000 | cut to the first quarter or so | over | never fits |
+   | `FastAPI.__init__`, 988 lines | about 7,200 | probably fits, but it is close | over | fits if it comes early |
 
    - **Embedding:** `gemini-embedding-2` drops what is over its limit without an error, according to
      its docs. Both classes do have a stored vector.
-   - **Reranker:** Cohere cuts each document at 4,096 tokens by default, and the product doesn't
-     change that. In `FastAPI.__init__` the lines listed for fa-017, fa-036 and fa-051 start after
-     token 6,900, so the reranker never sees them.
+   - **Reranker:** how much it reads of a long chunk is not known. The product calls Cohere's older
+     v1 API, whose docs state no token limit per document and disagree on how many pieces of a
+     document it scores. In the v2 API a document is cut at 4,096 tokens by default
+     (`max_tokens_per_doc`). With such a cut, the reranker would never see the lines listed for
+     fa-017, fa-036 and fa-051: in `FastAPI.__init__` they start after token 6,900. The 4,096 is not
+     the model's limit. `rerank-v5.0-pro` has a context of 32,768 tokens for the question and one
+     document together.
    - **Prompt:** a chunk is never cut there. The first one that doesn't fit is left out, **together
      with every chunk ranked after it**. If the class `FastAPI` or `APIRouter` is ranked first, the
      model gets no code at all. The prompt counts characters / 4, line numbers included, which
@@ -307,7 +311,12 @@ before any result, so rule 2 doesn't move questions to `dev` for them. Fix 1 nee
 matching: `websearch_to_tsquery` also joins words with AND by default. The candidate for 2 and 4 is
 pgvector's iterative scan, which goes on searching when the filter leaves too few rows, up to a
 limit.
-Issue 3 is not part of it. Issue 5 is left to M4 (below), which splits long functions.
+Issue 3 is not part of it. Issue 5 is fixed in two steps:
+
+- **M1c:** the reranker is called through Cohere's v2 API with `max_tokens_per_doc` at 32,000. That
+  leaves 768 tokens of the model's context for the question. The two whole classes are still too long
+  for it.
+- **M4 (below):** long functions and classes are split, and the prompt skips a chunk that doesn't fit.
 
 **Keep the database as it is until the re-run is done:** pgvector 0.8.2, and the same other
 repositories. pgvector 1.0 turns iterative scans on by default, and the Docker image tag
@@ -316,9 +325,15 @@ two runs. `meta.json` doesn't record the pgvector version.
 
 ## Planned before any result (M4)
 
-Splitting functions over `max_chunk_tokens` into parts was planned on 2026-12-11, before any
-result existed, so it is not tuning against this set. It passes if, on the `test` split over the
-full corpus:
+Three changes, all planned before any result existed, so they are not tuning against this set:
+
+- **Functions** over `max_chunk_tokens` are split into parts (planned on 2026-12-11).
+- **Classes** over it are split too, so that no chunk holds a whole long class (2026-12-22).
+- **The prompt builder skips a chunk that doesn't fit** and goes on with the next one, instead of
+  dropping everything ranked after it (2026-12-22).
+
+They are measured together, so the re-run doesn't show what each one does. M4 passes if, on the
+`test` split over the full corpus:
 
 - for `rrf` and `rerank`, the 95% interval of (after − before) is not entirely below 0 for
   hit@5, hit@10 and MRR@10;

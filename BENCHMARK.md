@@ -152,7 +152,7 @@ Limitations known before the run:
   states that fact.
 - **Five known issues are left as they are for the first run,** in search, the parser and the
   handling of very long chunks. They are pre-registered in the protocol, with a re-run planned after
-  the search fixes and another after long functions are split.
+  the search fixes and another after long functions and classes are split.
 
 ---
 
