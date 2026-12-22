@@ -100,8 +100,8 @@ PyPI release on that date).
 
 ## 6. Milestones
 
-Order (owner's decision): **M1a → M2 → M1b → M1 run and write-up → M3 → M4 and re-run →
-M5 → M6.** One PR each. Every code milestone: failing test first, CI suite green,
+Order (owner's decision): **M1a → M2 → M1b → M1 run and write-up → M1c and
+re-run → M3 → M4 and re-run → M5 → M6.** One PR each. Every code milestone: failing test first, CI suite green,
 ponytail audit, fresh code review, then a PR the owner merges.
 
 ### M1a. Resumable embedding: `index --embed-limit N`
@@ -356,6 +356,20 @@ logic with fakes, and the `mode`/`path_prefix` SQL (DB-backed).
   `next` → `main` PR.
 - Done when BENCHMARK.md has that section, with baselines, CIs, method and honest limits.
 
+### M1c. Search fixes, then a re-run
+
+Decided by the owner on 2026-12-22, before any benchmark result: the M1 baseline runs with the
+code as it is. These two known issues are fixed only after it, and the benchmark is then run again
+on the same frozen set. `PROTOCOL.md` pre-registers them.
+
+- **Full-text search needs every word of the question in one chunk** (`plainto_tsquery`) and
+  returns nothing for 43 of the 60 questions, so hybrid search is close to vector-only. The fix
+  needs real OR matching; `websearch_to_tsquery` also joins words with AND by default.
+- **`hnsw.ef_search` is at its default, 40.** That caps a vector search at 40 distinct vectors,
+  while the query asks for 60 candidates.
+
+Not part of it: the parser gap that leaves the answers to fa-009 and fa-042 in no stored chunk.
+
 ### M3. MCP server
 
 Decided by the owner: `contextcraft mcp` exposes at least `search_code(query, k,
@@ -516,3 +530,7 @@ floor applies and M1 moves a week; M5 and M6 are the buffer.
 - 2026-12-22 (M1b, after an independent check of the harness): folder search is exact by the way
   its query is written; the citation check, the split-function rule and the request budgets are
   stricter; an answer that is empty 3 times is stored and scores 0.
+- 2026-12-22: **decision by the owner:** the baseline runs with the code as it is. Fixes for the
+  AND-only full-text search and the `hnsw.ef_search` cap become a separate milestone after it (M1c),
+  with a re-run on the same frozen set. Both are pre-registered in PROTOCOL.md. The schedule in
+  section 7 has no slot for M1c yet.

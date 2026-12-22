@@ -205,6 +205,29 @@ One thing was looked at before the freeze, on 2026-12-22, after the questions we
 chunks contain every word of a question, which is what `fts` needs. It is none for 43 of the 60. No
 search was run and no ranking was seen, and no question was changed because of it.
 
+## Known issues, pre-registered
+
+Known on 2026-12-22, before any configuration was run on these questions:
+
+1. **Full-text search needs every word of the question in one chunk.** The product builds the
+   query with `plainto_tsquery`, which joins the words with AND. It returns nothing for 43 of
+   these 60 questions and for 9 of the 10 own-repo questions. For those, `rrf` is the same as
+   `vector`, so hybrid search is close to vector-only. The report counts them. Beating `fts` here
+   says little about beating a good keyword search.
+2. **Vector search can return fewer than the 60 candidates it asks for.** pgvector's
+   `hnsw.ef_search` is at its default, 40, which caps a search at 40 distinct vectors. Chunks with
+   identical code share a vector, so the number of chunks varies. Vectors of other repositories in
+   the database also use up places. A rebuilt index can return slightly different candidates, so a
+   small before/after difference in `full` can come from that; `exact` doesn't have this problem.
+3. **fa-009 and fa-042 can't score a hit.** The code that answers them is in no stored chunk: the
+   parser fails on one file and skips `try:` blocks in the other. They stay in the set, because
+   the product can't find that code for a user either.
+
+**Plan:** the baseline runs with the code as it is. Fixes for 1 and 2 are a separate milestone
+after it (M1c in the design doc), followed by a re-run on the same frozen set. They were decided
+before any result, so rule 2 doesn't move questions to `dev` for them. Fix 1 needs real OR
+matching: `websearch_to_tsquery` also joins words with AND by default. Issue 3 is not part of it.
+
 ## Planned before any result (M4)
 
 Splitting functions over `max_chunk_tokens` into parts was planned on 2026-12-11, before any
@@ -240,19 +263,8 @@ metric applies to all runs. It refuses results made with other questions.
 
 ## Known limits
 
-- **Two questions can't score a hit.** The code that answers fa-009 and fa-042 is in no chunk: the
-  parser fails on one file and skips `try:` blocks in the other. They stay in the set, because
-  the product can't find that code for a user either. A check of the parser before the freeze
-  showed this.
-- **`fts` is a weak baseline.** Because every word has to match, it returns nothing for many
-  questions: 9 of the 10 own-repo questions and 43 of these 60. For those, `rrf` is the same as `vector`. The report
-  counts them. Beating `fts` here says little about beating a good keyword search.
+- The three "Known issues, pre-registered" above.
 - One repository, and ground truth drafted by one model and checked by one person.
 - The model has probably seen FastAPI in training. `closed_book` shows how much that is worth.
 - The judge is the same small model as the answerer.
-- The vector half of the search asks for 60 candidates, but pgvector's `hnsw.ef_search` is at its
-  default, 40, which caps a search at 40 distinct vectors. Chunks with identical code share a
-  vector, so the number of chunks varies. That is how the product behaves, so it is measured as it is.
-  A rebuilt index can return slightly different candidates, so a small before/after difference in
-  `full` can come from that; `exact` doesn't have this problem.
 - Chunks with equal scores are ordered by an id that changes when the repo is indexed again.
