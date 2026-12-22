@@ -7,7 +7,6 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
-import asyncpg
 import click
 import pytest
 import typer
@@ -33,12 +32,9 @@ FILES = {
 
 
 @pytest.fixture
-async def small(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Path]:
-    try:
-        conn = await asyncpg.connect(settings.database_url, timeout=3)
-        await conn.close()
-    except (OSError, asyncpg.PostgresError, TimeoutError):
-        pytest.skip("Postgres not reachable")
+async def small(
+    database: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[Path]:
     for name, src in FILES.items():
         (tmp_path / name).write_text(src, encoding="utf-8", newline="\n")
     monkeypatch.setattr(settings, "embedding_provider", "gemini")
@@ -118,13 +114,10 @@ class _Embedder:
 
 
 @pytest.fixture
-async def big(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Path]:
+async def big(
+    database: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[Path]:
     """25 distinct functions in 5 files, nothing indexed yet; batches of 5."""
-    try:
-        conn = await asyncpg.connect(settings.database_url, timeout=3)
-        await conn.close()
-    except (OSError, asyncpg.PostgresError, TimeoutError):
-        pytest.skip("Postgres not reachable")
     for f in range(5):
         src = "\n\n".join(f"def f{f}_{i}():\n    return {'x' * (f * 5 + i)!r}\n" for i in range(5))
         (tmp_path / f"m{f}.py").write_text(src, encoding="utf-8", newline="\n")

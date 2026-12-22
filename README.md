@@ -363,6 +363,9 @@ mypy src/contextcraft/ --ignore-missing-imports
 pytest -q    # DB-backed tests skip when Postgres is not running
 ```
 
+DB-backed tests use their own `contextcraft_test` database, created on the server that
+`CONTEXTCRAFT_DATABASE_URL` names, so they never touch your index.
+
 To auto-fix formatting and lint:
 
 ```bash

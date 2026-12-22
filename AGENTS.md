@@ -47,9 +47,11 @@ pytest -q -rs
 
 ## Tests
 
-- Tests share the database with real indexed repositories, whose embeddings can take days of quota
-  to rebuild. Assert only on rows your test created, delete only those, and never reset the
-  database or its Docker volume.
+- Tests run on their own database, `contextcraft_test`, which `tests/conftest.py` creates and selects.
+  A test that uses Postgres must request the `database` fixture, which skips it when Postgres is
+  down, or fails it on CI.
+- The main database, `contextcraft`, holds embeddings that can take days of quota to rebuild. Never
+  point tests at it, and never reset it or its Docker volume.
 - `Settings()` reads the developer's `.env`. To test a default, use `_bare_settings` from
   `tests/test_config.py` and add your variable to the names it clears, or the result depends on the
   machine.
@@ -70,8 +72,7 @@ pytest -q -rs
   different prefix for each. Changing the model or the text sent re-embeds every repository, so ask
   first. Vectors must have 1536 dimensions to fit the database column.
 - **Migrations** live in `src/contextcraft/db/migrations/`. Nothing records which have run: all of
-  them run every time, including when tests run against the shared database, so each must be safe to
-  repeat. The root `migrations/` folder is unused.
+  them run every time, so each must be safe to repeat. The root `migrations/` folder is unused.
 
 ## Deliberate, or already planned
 

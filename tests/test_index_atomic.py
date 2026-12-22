@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import asyncpg
 import pytest
 
 import contextcraft.cli.main as cli
@@ -52,14 +51,8 @@ async def _snapshot(local_path: str) -> dict[str, Any]:
 
 
 async def test_failed_embedding_leaves_db_unchanged(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    database: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    try:
-        conn = await asyncpg.connect(settings.database_url, timeout=3)
-        await conn.close()
-    except (OSError, asyncpg.PostgresError, TimeoutError):
-        pytest.skip("Postgres not reachable")
-
     (tmp_path / "util.py").write_text("def helper():\n    return 1\n", encoding="utf-8")
     (tmp_path / "app.py").write_text(
         "from util import helper\n\n\ndef run():\n    return helper()\n", encoding="utf-8"

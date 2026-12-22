@@ -8,10 +8,8 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from uuid import uuid4
 
-import asyncpg
 import pytest
 
-from contextcraft.config import settings
 from contextcraft.db import chunks_repo
 from contextcraft.db.connection import close_pool, run_migrations
 from contextcraft.models import ChunkType, CodeChunk, Language, Repository
@@ -19,12 +17,7 @@ from contextcraft.search.hybrid import _search_one_repo, hybrid_search
 
 
 @pytest.fixture
-async def repo() -> AsyncIterator[Repository]:
-    try:
-        conn = await asyncpg.connect(settings.database_url, timeout=3)
-        await conn.close()
-    except (OSError, asyncpg.PostgresError, TimeoutError):
-        pytest.skip("Postgres not reachable")
+async def repo(database: None) -> AsyncIterator[Repository]:
     await run_migrations()
     repo = await chunks_repo.upsert_repository(
         name=f"bm25-test-{uuid4().hex[:8]}",
