@@ -20,7 +20,7 @@ is ticked. 44 of the 60 questions come from GitHub threads; the other 16 are Cla
 
 - FastAPI 0.167.0, commit `db70c3c1a3369c2a0ae26ceb92239abaf305e17b`, from a full clone.
 - Everything ContextCraft indexes by default, including FastAPI's tests and doc examples. They
-  are realistic distractors.
+  are realistic distractors, and never count as a hit (see [below](#what-counts-as-a-hit)).
 - Every search runs on three slices of the same index:
   - `full`: the product's search. All headline numbers come from here.
   - `library`: only files under `fastapi/`. Searching one folder needs an exact scan instead of
@@ -70,6 +70,25 @@ cover only what the question asks, so a complete answer can score 1. Any
 expected location is enough, unless the question is marked `all_required`.
 
 ## What counts as a hit
+
+**Only library code, the files under `fastapi/`, counts.** A doc example or a test is a miss, even
+when it answers the question.
+
+- **Why:** the questions ask how FastAPI itself works, and that is decided in the library. A test
+  or an example shows what happens, not where or why. There are also far too many of them to check
+  by hand, so a list of the ones that answer would never be complete, and a gap in it would look
+  like a miss.
+- **What it costs:** the retrieval scores are lower than what a user would call useful, and
+  `library` against `exact` counts a chunk that pushes library code down as a distractor even if it
+  answers the question. Correct is not affected: it scores the answer, wherever it came from.
+
+Inside `fastapi/`, a place is listed if it gives the main answer when read on its own. That includes
+the documentation of a parameter. Two things make some questions easier to hit than others:
+
+- FastAPI repeats such docs in every route method, so fa-016, fa-027 and fa-037 list 16 to 22
+  copies. A script compared their text; the author checks a sample of them, not each copy.
+- `FastAPI.__init__` is one chunk of almost 1,000 lines, and finding it is a hit for seven
+  questions: fa-006, fa-016, fa-017, fa-027, fa-036, fa-039 and fa-058.
 
 A retrieved chunk matches an expected location when the file is the same and:
 
@@ -216,17 +235,48 @@ Known on 2026-12-22, before any configuration was run on these questions:
    says little about beating a good keyword search.
 2. **Vector search can return fewer than the 60 candidates it asks for.** pgvector's
    `hnsw.ef_search` is at its default, 40, which caps a search at 40 distinct vectors. Chunks with
-   identical code share a vector, so the number of chunks varies. Vectors of other repositories in
-   the database also use up places. A rebuilt index can return slightly different candidates, so a
+   identical code share a vector, so the number of chunks varies. A rebuilt index can return slightly different candidates, so a
    small before/after difference in `full` can come from that; `exact` doesn't have this problem.
-3. **fa-009 and fa-042 can't score a hit.** The code that answers them is in no stored chunk: the
-   parser fails on one file and skips `try:` blocks in the other. They stay in the set, because
-   the product can't find that code for a user either.
+3. **fa-009 and fa-042 can't score a hit.** The library code that answers them is in no stored
+   chunk: the parser fails on one file and skips `try:` blocks in the other. Test chunks do answer
+   fa-009, for example the two in `tests/test_security_http_bearer.py`, lines 26-37, but tests don't
+   count. Both
+   questions stay in the set, because the product can't find that library code for a user either.
+4. **All repositories share one vector index, and the filter on the repository comes after it.**
+   The index picks its nearest vectors from the whole database. Those of other repositories are
+   then dropped, not replaced. Measured on 2026-12-22 with the default search, stored vectors as
+   queries, and 60 results asked for:
 
-**Plan:** the baseline runs with the code as it is. Fixes for 1 and 2 are a separate milestone
+   | Repository (embedded chunks) | Queries from | Results: min / median / max | No result at all |
+   |---|---|---|---|
+   | FastAPI (2,806 of 7,015) | its own chunks | 15 / 48 / 60 | 0% |
+   | FastAPI (2,806 of 7,015) | other repositories | 0 / 1 / 60 | 45% |
+   | two small ones (550 and 99) | either | 60 / 60 / 60 | 0% |
+   | the smallest (25) | either | all 25 | 0% |
+
+   So it is the big repository that runs short, not the small ones: Postgres scans a small
+   repository exactly and leaves the index alone. That depends on its estimate of the cost. In a
+   copy of the database, a repository with 2,000 embedded chunks was still scanned exactly, but a
+   partly embedded one (356 of about 4,600) used the index and got a median of 8.
+
+   For this benchmark the effect is smaller. With FastAPI alone in the index, its own queries still
+   got only 40 / 50 / 60, so most of its shortfall is issue 2. The benchmark needs FastAPI fully
+   embedded; a copy with made-up vectors for the missing chunks gave much the same: 36 / 44 / 60 for
+   its own queries, 0 / 5 / 60 for the others. Real questions may differ: code vectors stood in for
+   them in all of this.
+
+**Plan:** the baseline runs with the code as it is. Fixes for 1, 2 and 4 are a separate milestone
 after it (M1c in the design doc), followed by a re-run on the same frozen set. They were decided
 before any result, so rule 2 doesn't move questions to `dev` for them. Fix 1 needs real OR
-matching: `websearch_to_tsquery` also joins words with AND by default. Issue 3 is not part of it.
+matching: `websearch_to_tsquery` also joins words with AND by default. The candidate for 2 and 4 is
+pgvector's iterative scan, which goes on searching when the filter leaves too few rows, up to a
+limit.
+Issue 3 is not part of it.
+
+**Keep the database as it is until the re-run is done:** pgvector 0.8.2, and the same other
+repositories. pgvector 1.0 turns iterative scans on by default, and the Docker image tag
+(`pgvector/pgvector:pg16`) isn't tied to a version, so pulling it could change the search between
+two runs. `meta.json` doesn't record the pgvector version.
 
 ## Planned before any result (M4)
 
@@ -263,7 +313,8 @@ metric applies to all runs. It refuses results made with other questions.
 
 ## Known limits
 
-- The three "Known issues, pre-registered" above.
+- The four "Known issues, pre-registered" above.
+- Only library code counts as a hit, so a test or doc example that answers a question is a miss.
 - One repository, and ground truth drafted by one model and checked by one person.
 - The model has probably seen FastAPI in training. `closed_book` shows how much that is worth.
 - The judge is the same small model as the answerer.

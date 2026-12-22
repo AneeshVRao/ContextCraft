@@ -271,7 +271,10 @@ Design (my calls):
       `parent_name`, and lines overlapping (so of a split function only the piece with the
       expected lines counts); or
     - (module-level code only) the line ranges overlap.
-  - Reason: plain line overlap would let a whole-class chunk "hit" every method question
+  - Only library code under `fastapi/` counts. Doc examples and tests that answer a question are
+    misses: the questions ask how the library itself works, and a list of every test and example
+    that answers one could never be complete. (Owner's decision, 2026-12-22.)
+  - Reason for matching symbols: plain line overlap would let a whole-class chunk "hit" every method question
     and inflate scores. The questions record symbols anyway.
 - **Metric definitions.**
   - hit@k = some expected location matched in the top k (for `all_required`: all of them).
@@ -349,7 +352,7 @@ logic with fakes, and the `mode`/`path_prefix` SQL (DB-backed).
   - the table per config with CIs and the paired differences;
   - closed-book; the library-only slice;
   - per-type and per-phrasing breakdowns (descriptive only: groups are small);
-  - limitations: a single repo, ground truth drafted by one model and checked by one
+  - limitations: only library code counts as a hit, a single repo, ground truth drafted by one model and checked by one
     person, the judge being the same
     model as the answerer, ts_rank vs BM25, and how ties are ordered.
 - The README results come only from BENCHMARK.md, and land on `main` in the final
@@ -359,7 +362,7 @@ logic with fakes, and the `mode`/`path_prefix` SQL (DB-backed).
 ### M1c. Search fixes, then a re-run
 
 Decided by the owner on 2026-12-22, before any benchmark result: the M1 baseline runs with the
-code as it is. These two known issues are fixed only after it, and the benchmark is then run again
+code as it is. These known issues are fixed only after it, and the benchmark is then run again
 on the same frozen set. `PROTOCOL.md` pre-registers them.
 
 - **Full-text search needs every word of the question in one chunk** (`plainto_tsquery`) and
@@ -367,8 +370,24 @@ on the same frozen set. `PROTOCOL.md` pre-registers them.
   needs real OR matching; `websearch_to_tsquery` also joins words with AND by default.
 - **`hnsw.ef_search` is at its default, 40.** That caps a vector search at 40 distinct vectors,
   while the query asks for 60 candidates.
+- **All repositories share one HNSW index, and the repository filter comes after it.** Results from
+  other repositories are dropped, not replaced. Measured on the main database: FastAPI, the biggest
+  repository, gets a median of 48 of 60 results for queries close to its own code and 1 of 60 for
+  queries close to another repository's. Small repositories don't run short, because Postgres scans
+  them exactly. The numbers are in `PROTOCOL.md`.
+  - **Candidate fix, also for the cap above:** pgvector's iterative scan
+    (`hnsw.iterative_scan = strict_order`, from 0.8.0 on). In a copy of the database every one of
+    285 FastAPI queries then got all 60 results. With FastAPI only partly embedded (356 chunks), 1%
+    of its own queries still ran short, with 28 at worst, and 4 times the scan memory
+    (`hnsw.scan_mem_multiplier`) didn't change that. Still to find out: why, how fast it is, and
+    what `relaxed_order` does.
+  - pgvector 1.0 turns it on by default, and the image tag in `docker/docker-compose.yml` and CI
+    isn't tied to a version. Pin it as part of this milestone, and don't pull it before the re-run.
+- **To check:** whether `POST /ask` switches to a shared plan (see M1b, "Configs use the product's
+  own SQL").
 
-Not part of it: the parser gap that leaves the answers to fa-009 and fa-042 in no stored chunk.
+Not part of it: the parser gap that leaves the library code for fa-009 and fa-042 in no stored
+chunk.
 
 ### M3. MCP server
 
@@ -464,6 +483,19 @@ Design (my calls):
 - **Style.** Plain language, no hype, written to become a blog post. Built from this
   document and BENCHMARK.md.
 
+### Later work, not scheduled
+
+From the independent check of 2026-12-22. None of it affects the benchmark.
+
+- **`ask` can wait about 4 minutes** when Gemini's per-minute quota is used up, and very
+  token-dense text (3 times the estimate) can still stop an indexing run. Fix: fewer tries for a
+  question, and a higher estimate after a 429. (Finding 16.)
+- **An invalid setting value gives a traceback.** Fix: catch `ValidationError` at the CLI entry
+  point. (Finding 17.)
+- **The published package contains tests that need `eval/`**, which it leaves out, so they fail to
+  load from the unpacked package. Fix: leave `tests` out of the package, or skip those. (Finding
+  21.)
+
 ## 7. Schedule (weeks start Monday)
 
 | Week | Dates | Work | Owner's time |
@@ -483,8 +515,7 @@ floor applies and M1 moves a week; M5 and M6 are the buffer.
 - **LLM memorisation of FastAPI** inflates answer correctness. The closed-book run measures it,
   and retrieval metrics are unaffected.
 - **Duplicate names across `docs_src/`** make "where is X defined" ambiguous. Expected
-  locations list every acceptable place, and questions about library behaviour point at
-  `fastapi/`.
+  locations list every acceptable place under `fastapi/`; the examples themselves don't count.
 - **The judge is the same small model as the answerer.** Mitigated by 3 runs, the
   deterministic citation check, and a stated limitation.
 - **Tie order depends on chunk UUIDs**, which change on re-index. Ties are rare and the
@@ -534,3 +565,7 @@ floor applies and M1 moves a week; M5 and M6 are the buffer.
   AND-only full-text search and the `hnsw.ef_search` cap become a separate milestone after it (M1c),
   with a re-run on the same frozen set. Both are pre-registered in PROTOCOL.md. The schedule in
   section 7 has no slot for M1c yet.
+- 2026-12-22: **decisions by the owner:** only library code under `fastapi/` counts as a hit; the
+  shared vector index is measured, pre-registered and added to M1c, not fixed now; findings 16, 17
+  and 21 of the independent check are later work. The question set gained the library locations it
+  was missing.

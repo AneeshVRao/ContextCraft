@@ -139,6 +139,16 @@ method and rules are in `eval/fastapi/PROTOCOL.md`.
 The author's check is pending (`eval/fastapi/VERIFY.md`), and nothing is run before it is done. 44
 of the questions come from GitHub threads; the other 16 are Claude's own.
 
+Limitations known before the run:
+
+- **Only library code under `fastapi/` counts as a hit.** The index also holds FastAPI's tests and
+  doc examples. One that answers a question is still a miss, because the questions ask how the
+  library itself works, and because nobody could list every test and example that answers one. So
+  the retrieval scores are stricter than what a user would call useful. Answer correctness doesn't
+  depend on this.
+- **Four known search and parser issues are left as they are for the first run.** They are
+  pre-registered in the protocol, with a re-run planned after the search fixes.
+
 ---
 
 ## Reproducing
