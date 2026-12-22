@@ -26,8 +26,9 @@ def _chunk(
     parent: str | None = None,
     span: tuple[int, int] = (10, 20),
     file: str = "toylib/io.py",
+    shown: tuple[int, int] | None = None,
 ) -> Retrieved:
-    return Retrieved("id", file, type, name, parent, span[0], span[1], 0.5)
+    return Retrieved("id", file, type, name, parent, span[0], span[1], 0.5, shown or span)
 
 
 def _loc(symbol: str = "load", lines: tuple[int, int] = (12, 14)) -> Location:
@@ -64,8 +65,9 @@ def test_overload_stub_of_the_same_name_does_not_match() -> None:
     assert not matches(_chunk(span=(5, 6)), _loc())
 
 
-def test_partial_chunk_matches_its_symbol_wherever_it_starts() -> None:
-    assert matches(_chunk(type="partial", span=(40, 60)), _loc())
+def test_piece_of_a_split_function_matches_only_with_the_expected_lines() -> None:
+    assert matches(_chunk(type="partial", span=(14, 60)), _loc())
+    assert not matches(_chunk(type="partial", span=(400, 500)), _loc())
     assert not matches(_chunk("other", type="partial"), _loc())
 
 
@@ -141,10 +143,65 @@ def test_correctness_is_the_share_of_facts_and_zero_on_contradiction() -> None:
         ("See docs/toylib/io.py:12.", False),
         ("See toylib/io.pyi:12.", False),
         ("It just works.", False),
+        ("", False),
+        # other ways to write the lines
+        ("See `toylib/io.py` at line 12.", True),
+        ("See `toylib/io.py` at line 99.", False),
+        ("See `toylib/io.py`, starting at line 99.", False),
+        ("See toylib/io.py#L12-L14.", True),
+        ("See toylib/io.py#L99.", False),
+        ("Lines 12-14 of `toylib/io.py` do it.", True),
+        ("It is in lines 40-44 of `toylib/io.py`.", False),
+        ("It is on line 99 in the file toylib/io.py.", False),
+        ("See toylib/io.py lines 12 to 14.", True),
+        ("See toylib/io.py lines 12 to 99.", False),
+        ("See toylib/io.py:14-12.", False),
+        # several ranges after one path
+        ("See toylib/io.py:10-12, 14-20.", True),
+        ("See toylib/io.py:10-12, 40-44.", False),
+        ("See `toylib/io.py` (lines 12 and 99).", False),
+        ("toylib/io.py:12, 3 functions call it.", True),
+        # files outside the context
+        ("See toylib/io.py:12 and other/missing.py:5.", False),
+        ("See toylib/io.py:12 and `other/missing.py`.", False),
+        ("See toylib/io.py:12 and missing.py.", False),
+        ("See toylib/io.py:12, unlike web/app.tsx.", False),
+        ("See toylib/io.py:12 and README.md.", False),
+        ("See toylib/io.py:12; a Node.js client can call it too.", True),
+        ("See ./toylib/io.py:12.", True),
+        # the short name of a file in the context
+        ("See toylib/io.py:12; io.py:14 closes it.", True),
+        ("See toylib/io.py:12; io.py:99 closes it.", False),
+        ("See io.py:12.", False),  # at least one full path is needed
+        # not files of the repository
+        ("toylib/io.py serves /api/openapi.json, see https://x.org/a/b.py#L5.", True),
+        ("toylib/io.py calls json.loads and Reader.read, e.g. twice.", True),
     ],
 )
 def test_grounded(answer: str, grounded: bool) -> None:
     assert is_grounded(answer, [HIT]) is grounded
+
+
+def test_grounded_accepts_every_line_the_model_was_shown() -> None:
+    """The prompt has a few lines around each chunk, and neighbouring chunks form one text."""
+    first, second = _chunk(shown=(5, 25)), _chunk("save", span=(31, 40), shown=(26, 45))
+    assert is_grounded("toylib/io.py:5-9", [first])
+    assert not is_grounded("toylib/io.py:4-9", [first])
+    assert is_grounded("toylib/io.py:8-42", [first, second])
+    assert not is_grounded("toylib/io.py:8-42", [first])
+
+
+def test_lines_must_be_in_the_file_they_are_cited_from() -> None:
+    other = _chunk("save", span=(40, 45), file="toylib/util.py")
+    assert is_grounded("Line 12 of toylib/io.py calls line 41 of toylib/util.py", [HIT, other])
+    assert not is_grounded("Line 41 of toylib/io.py calls toylib/util.py", [HIT, other])
+    assert not is_grounded("toylib/io.py calls it from line 12 of toylib/util.py", [HIT, other])
+
+
+def test_grounded_reads_paths_with_unusual_characters() -> None:
+    page = _chunk(file="web/app/[id]/page.tsx")
+    assert is_grounded("See `web/app/[id]/page.tsx:12`.", [page])
+    assert not is_grounded("See `web/app/[id]/page.tsx:99`.", [page])
 
 
 @pytest.mark.parametrize(

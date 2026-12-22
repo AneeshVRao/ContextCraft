@@ -21,7 +21,10 @@ NOISE = ("toylib/z.py", "z", None, 1, 2)
 
 def _chunks(*specs: tuple[Any, ...]) -> list[dict[str, Any]]:
     keys = ("file", "name", "parent", "start", "end")
-    return [{"id": "x", "type": "function", "score": 0.1} | dict(zip(keys, s)) for s in specs]
+    return [
+        {"id": "x", "type": "function", "score": 0.1, "shown": [s[3], s[4]]} | dict(zip(keys, s))
+        for s in specs
+    ]
 
 
 def _retrieval(
@@ -151,6 +154,37 @@ def test_exact_search_is_its_own_section() -> None:
     text = report(QS, RRF + [r | {"slice": "exact"} for r in RRF], [])
     row = _cells(text, "Retrieval, full corpus, exact search", "rrf")
     assert [_mean(c) for c in row] == ["0.33", "0.67", "0.56", "0.67"]
+
+
+def test_library_is_compared_with_exact_on_the_library_questions() -> None:
+    """The two slices differ only in the distractors; fake-003 is not a library question."""
+    exact = [r | {"slice": "exact"} for r in RRF]
+    library = [
+        _retrieval("fake-001", "rrf", _chunks(LOAD), slice="library"),
+        _retrieval("fake-002", "rrf", _chunks(READ), slice="library"),
+        _retrieval("fake-004", "rrf", _chunks(NOISE), slice="library"),
+    ]
+    text = report(QS, RRF + exact + library, [])
+    row = _cells(text, "Library only: difference from exact search", "rrf")
+    # fake-001 is the same; fake-002 goes from rank 6 to rank 1.
+    assert [_mean(c) for c in row] == ["+0.50", "+0.00", "+0.42", "+0.00"]
+    assert row[1] == "+0.00 [+0.00, +0.00]"
+    same = _cells(text, "Exact search: difference from the approximate index", "rrf")
+    assert same == ["+0.00 [+0.00, +0.00]"] * 4
+    assert "difference from exact" not in report(QS, RRF + library, [])
+
+
+def test_empty_answers_score_zero_and_are_counted() -> None:
+    answers = _answers("rrf", {q.id: [(1.0, True)] * 2 for q in QS.questions})
+    for row in answers:
+        if row["question"] in ("fake-001", "fake-004") and row["run"] == 1:  # fake-004 is dev
+            row.update(answer="", facts=[False] * 4)
+    text = report(QS, RRF, answers)
+    assert [_mean(c) for c in _cells(text, "Answers (2 runs)", "rrf")] == ["0.83"] * 3
+    assert "Empty answers, scored 0: rrf 1 of 6." in text
+    assert "Empty answers" not in report(
+        QS, RRF, _answers("rrf", {q.id: [(1.0, True)] for q in QS.questions})
+    )
 
 
 def test_questions_without_any_result_are_counted() -> None:

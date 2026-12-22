@@ -20,7 +20,7 @@ from metrics import (
 )
 from questions import Question, QuestionSet
 
-BASELINE = "rrf"  # the product default; every other config is compared with it
+BASELINE = "rrf"  # the product's search without a Cohere key; the others are compared with it
 
 Row = dict[str, Any]
 Scores = dict[str, list[float]]  # metric -> one score per question, in question order
@@ -82,6 +82,20 @@ def _table(header: Iterable[str], rows: Iterable[Iterable[str]]) -> list[str]:
     return ["| " + " | ".join(cells) + " |" for cells in lines] + [""]
 
 
+def _diff_table(
+    title: str, pairs: dict[str, tuple[Scores, Scores]], metrics: tuple[str, ...]
+) -> list[str]:
+    """Paired differences (first - second) of each config, with 95% intervals."""
+
+    def diff(a: list[float] | None, b: list[float]) -> str:
+        if a is None:
+            return "—"
+        return "{:+.2f} [{:+.2f}, {:+.2f}]".format(*paired_bootstrap(a, b))
+
+    rows = ([c, *(diff(a.get(m), b[m]) for m in metrics)] for c, (a, b) in pairs.items())
+    return [f"## {title}", "", *_table(["Config", *metrics], rows)]
+
+
 def _score_tables(
     title: str, scores: dict[str, Scores], metrics: tuple[str, ...], extra: dict[str, list[str]]
 ) -> list[str]:
@@ -90,25 +104,23 @@ def _score_tables(
     def mean(values: list[float] | None) -> str:
         return "—" if values is None else "{:.2f} [{:.2f}, {:.2f}]".format(*bootstrap_ci(values))
 
-    def diff(values: list[float] | None, base: list[float]) -> str:
-        if values is None:
-            return "—"
-        return "{:+.2f} [{:+.2f}, {:+.2f}]".format(*paired_bootstrap(values, base))
-
-    base = scores[BASELINE]
-    others = {c: s for c, s in scores.items() if c != BASELINE}
+    others = {c: (s, scores[BASELINE]) for c, s in scores.items() if c != BASELINE}
     lines = [f"## {title}", ""]
     lines += _table(
         ["Config", *metrics, *(["p50", "p95"] if extra else [])],
         ([c, *(mean(s.get(m)) for m in metrics), *extra.get(c, [])] for c, s in scores.items()),
     )
     if others:
-        lines += [f"## {title}: difference from {BASELINE}", ""]
-        lines += _table(
-            ["Config", *metrics],
-            ([c, *(diff(s.get(m), base[m]) for m in metrics)] for c, s in others.items()),
-        )
+        lines += _diff_table(f"{title}: difference from {BASELINE}", others, metrics)
     return lines
+
+
+def _slice_scores(retrieval: list[Row], name: str, questions: list[Question]) -> dict[str, Scores]:
+    rows = _by_config((r for r in retrieval if r["slice"] == name), questions)
+    return {
+        config: _columns([_retrieval_scores(q, r[0]) for q, r in zip(questions, by_q)])
+        for config, by_q in rows.items()
+    }
 
 
 def report(qs: QuestionSet, retrieval: list[Row], answers: list[Row]) -> str:
@@ -126,10 +138,7 @@ def report(qs: QuestionSet, retrieval: list[Row], answers: list[Row]) -> str:
         rows = _by_config((r for r in retrieval if r["slice"] == name), questions)
         if not rows:
             continue
-        scores = {
-            config: _columns([_retrieval_scores(q, r[0]) for q, r in zip(questions, by_q)])
-            for config, by_q in rows.items()
-        }
+        scores = _slice_scores(retrieval, name, questions)
         latency = {}
         if name == "full":  # the slice uses an exact scan, so its timing says nothing
             for config, by_q in rows.items():
@@ -163,6 +172,14 @@ def report(qs: QuestionSet, retrieval: list[Row], answers: list[Row]) -> str:
                 ),
             )
 
+    for title, a, b, questions in (
+        ("Library only: difference from exact search", "library", "exact", library),
+        ("Exact search: difference from the approximate index", "exact", "full", test),
+    ):
+        first, second = (_slice_scores(retrieval, name, questions) for name in (a, b))
+        if both := {c: (first[c], second[c]) for c in first if c in second}:
+            lines += _diff_table(title, both, METRICS)
+
     by_config = _by_config(answers, test)
     if by_config:
         n_runs = len(by_config[BASELINE][0])
@@ -174,4 +191,8 @@ def report(qs: QuestionSet, retrieval: list[Row], answers: list[Row]) -> str:
             for c, by_q in by_config.items()
         }
         lines += _score_tables(f"Answers ({n_runs} runs)", scores, ANSWER_METRICS, {})
+        blank = {c: sum(not r["answer"] for q in by_q for r in q) for c, by_q in by_config.items()}
+        if any(blank.values()):
+            counts = ", ".join(f"{c} {n} of {len(test) * n_runs}" for c, n in blank.items() if n)
+            lines += [f"Empty answers, scored 0: {counts}.", ""]
     return "\n".join(lines)

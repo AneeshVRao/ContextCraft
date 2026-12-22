@@ -2,20 +2,30 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+import subprocess
 from collections.abc import Callable
+from importlib import import_module
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import bench
 import pytest
 from bench import Budget, BudgetReachedError, answer, open_repo, retrieve
+from google.genai import errors
+from google.genai.models import AsyncModels
 from questions import load_questions
+from tenacity import RetryError, wait_none
 
 from contextcraft.cli.main import LLM_SYSTEM_PROMPT
 from contextcraft.embeddings.base import embedding_fingerprint
+from contextcraft.embeddings.gemini import GeminiEmbedder
+from contextcraft.embeddings.openai import OpenAIEmbedder
+from contextcraft.llm.gemini import GeminiLLM
 from contextcraft.models import ChunkType, CodeChunk, Language, Repository, SearchResult
-from contextcraft.reranker.cohere import RerankerUnavailableError
+from contextcraft.reranker.cohere import CohereReranker, RerankerUnavailableError
 
 FIXTURE = Path(__file__).parent / "fixtures" / "eval_questions.json"
 QS = load_questions(FIXTURE)
@@ -44,10 +54,14 @@ CHUNKS = {c.id: c for c in (LOAD, READ, MAIN)}
 
 
 class FakeEmbedder:
+    """The fakes take from the budget themselves, like a provider under `count_requests`."""
+
     def __init__(self) -> None:
         self.asked: list[str] = []
+        self.budget = Budget("embed", 100)
 
     async def embed_query(self, text: str) -> list[float]:
+        await self.budget.take()
         self.asked.append(text)
         return [float(len(text))]
 
@@ -56,10 +70,12 @@ class FakeReranker:
     def __init__(self, fail: bool = False) -> None:
         self.calls = 0
         self.fail = fail
+        self.budget = Budget("rerank", 100)
 
     async def rerank(
         self, query: str, results: list[SearchResult], top_n: int
     ) -> list[SearchResult]:
+        await self.budget.take()
         self.calls += 1
         if self.fail:
             raise RerankerUnavailableError("down")
@@ -72,18 +88,23 @@ class FakeReranker:
 class FakeLLM:
     """Answers with a citation; the judge finds the first fact only."""
 
-    def __init__(self, verdict: Callable[[int], str] | None = None) -> None:
+    def __init__(
+        self, verdict: Callable[[int], str] | None = None, answers: tuple[str, ...] = ()
+    ) -> None:
         self.calls: list[tuple[str, str]] = []
+        self.budget = Budget("LLM", 1000)
+        self.answers = list(answers)  # the first replies; then the default one
         self.verdict = verdict or (
             lambda n: json.dumps({"facts": [True] + [False] * (n - 1), "contradicts": False})
         )
 
     async def generate(self, system_prompt: str, user_message: str) -> str:
+        await self.budget.take()
         self.calls.append((system_prompt, user_message))
         if system_prompt == bench.JUDGE_PROMPT:
             facts = user_message.split("KEY FACTS:")[1].split("ANSWER:")[0]
             return self.verdict(facts.count("\n1. ") + facts.count("\n2. ") + facts.count("\n3. "))
-        return "See toylib/io.py:12."
+        return self.answers.pop(0) if self.answers else "See toylib/io.py:12."
 
 
 @pytest.fixture(autouse=True)
@@ -103,7 +124,11 @@ def product(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict[str, A
     async def fetch_chunks(ids: list[Any]) -> dict[Any, CodeChunk]:
         return {i: CHUNKS[i] for i in ids}
 
+    async def embedded_chunks(repo_id: Any, folder: str) -> int:
+        return 2
+
     monkeypatch.setattr(bench, "hybrid_search", hybrid_search)
+    monkeypatch.setattr(bench, "embedded_chunks", embedded_chunks)
     monkeypatch.setattr(bench, "expand_with_deps", expand_with_deps)
     monkeypatch.setattr(bench, "fetch_chunks", fetch_chunks)
     monkeypatch.setattr(bench, "code_version", lambda: "tree-1")
@@ -136,16 +161,16 @@ def _rows(out: Path, name: str) -> list[dict[str, Any]]:
 async def _retrieve(out: Path, **kw: Any) -> tuple[FakeEmbedder, FakeReranker]:
     embedder = kw.pop("embedder", FakeEmbedder())
     reranker = kw.pop("reranker", FakeReranker())
-    budgets = {
-        "embed_budget": kw.pop("embed_budget", Budget("embed", 100)),
-        "rerank_budget": kw.pop("rerank_budget", Budget("rerank", 100)),
-    }
+    embedder.budget = kw.pop("embed_budget", embedder.budget)
+    reranker.budget = kw.pop("rerank_budget", reranker.budget)
+    budgets = {"embed_budget": embedder.budget, "rerank_budget": reranker.budget}
     await retrieve(QS, kw.pop("repo", REPO), out, embedder, reranker, **budgets, **kw)
     return embedder, reranker
 
 
 async def _answer(out: Path, llm: FakeLLM, limit: int = 1000, **kw: Any) -> None:
-    await answer(QS, REPO, out, llm, Budget("LLM", limit), **kw)
+    llm.budget = Budget("LLM", limit)
+    await answer(QS, REPO, out, llm, llm.budget, **kw)
 
 
 # --- retrieve ---------------------------------------------------------------
@@ -179,6 +204,38 @@ async def test_library_slice_skips_questions_outside_it(
     assert {r["question"] for r in rows} == {"fake-001", "fake-002", "fake-004"}
     # "" matches every path: the whole corpus, but with an exact scan like the library's.
     assert {s["path_prefix"] for s in product} == {None, "", "toylib/"}
+
+
+@pytest.mark.parametrize(
+    ("config", "slice_"),
+    [("vector", "exact"), ("rrf", "exact"), ("rerank", "exact"), ("vector", "library")],
+)
+async def test_short_exact_result_stops_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, config: str, slice_: str
+) -> None:
+    """An exact scan returns every chunk there is, so a short result is a fault, not a miss."""
+
+    async def embedded_chunks(repo_id: Any, folder: str) -> int:
+        return 3 if (folder == "") == (slice_ == "exact") else 2
+
+    monkeypatch.setattr(bench, "embedded_chunks", embedded_chunks)
+    reranker = FakeReranker()
+    with pytest.raises(SystemExit, match=rf"{slice_} {config} fake-001.*2.*3"):
+        await _retrieve(tmp_path, configs=(config,), reranker=reranker)
+    rows = _rows(tmp_path, "retrieval")
+    assert slice_ not in {r["slice"] for r in rows}
+    assert reranker.calls == sum(r["config"] == "rerank" for r in rows)  # none for the short one
+
+
+async def test_short_full_text_result_is_a_real_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def embedded_chunks(repo_id: Any, folder: str) -> int:
+        return 3
+
+    monkeypatch.setattr(bench, "embedded_chunks", embedded_chunks)
+    await _retrieve(tmp_path, configs=("fts",))
+    assert len(_rows(tmp_path, "retrieval")) == SEARCHES
 
 
 async def test_rerank_is_called_once_for_both_rerank_configs(tmp_path: Path) -> None:
@@ -310,19 +367,36 @@ async def test_fenced_judge_reply_is_read(tmp_path: Path) -> None:
     assert {r["contradicts"] for r in rows} == {True}
 
 
-async def test_empty_answer_is_not_judged_or_stored(tmp_path: Path) -> None:
-    """A blocked Gemini reply has no text; it is retried on the next run, not scored 0."""
+async def test_an_empty_answer_is_asked_again(tmp_path: Path) -> None:
+    """A blocked Gemini reply has no text."""
     await _retrieve(tmp_path)
-
-    class Blocked(FakeLLM):
-        async def generate(self, system_prompt: str, user_message: str) -> str:
-            self.calls.append((system_prompt, user_message))
-            return " "
-
-    llm = Blocked()
+    llm = FakeLLM(answers=(" ", ""))
     await _answer(tmp_path, llm, configs=("rrf",), runs=1)
-    assert len(llm.calls) == 4  # no judge calls
-    assert _rows(tmp_path, "answers") == []
+    first = _rows(tmp_path, "answers")[0]
+    assert (first["question"], first["answer"]) == ("fake-001", "See toylib/io.py:12.")
+    assert first["facts"] == [True, False]
+    assert len(llm.calls) == 2 + 4 * 2
+
+
+async def test_three_empty_answers_are_stored_as_empty_with_no_fact_stated(tmp_path: Path) -> None:
+    """Otherwise one question that is always blocked would keep the report from ever running."""
+    await _retrieve(tmp_path)
+    llm = FakeLLM(answers=("", " ", "\n"))
+    await _answer(tmp_path, llm, configs=("rrf",), runs=1)
+    rows = _rows(tmp_path, "answers")
+    assert rows[0] == {
+        "question": "fake-001",
+        "config": "rrf",
+        "run": 1,
+        "answer": "",
+        "facts": [False, False],
+        "contradicts": False,
+    }
+    assert len(rows) == 4
+    assert len(llm.calls) == 3 + 3 * 2  # an empty answer is not judged
+    again = FakeLLM()
+    await _answer(tmp_path, again, configs=("rrf",), runs=1)
+    assert again.calls == []
 
 
 async def test_answer_needs_retrieval_first(tmp_path: Path) -> None:
@@ -330,10 +404,199 @@ async def test_answer_needs_retrieval_first(tmp_path: Path) -> None:
         await _answer(tmp_path, FakeLLM(), configs=("rrf",), runs=1)
 
 
-def test_only_flash_lite_is_used(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(bench.settings, "gemini_chat_model", "gemini-4-hydrogen")
-    monkeypatch.setattr(bench.settings, "gemini_api_key", "fake")
-    assert bench.make_llm().model == "gemini-3.5-flash-lite"
+# --- request budgets --------------------------------------------------------
+
+
+OVERLOADED = errors.ServerError(503, {"error": {"message": "overloaded"}})
+
+
+@pytest.fixture
+def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def sleep(seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(bench.asyncio, "sleep", sleep)
+    monkeypatch.setattr(GeminiLLM.generate.retry, "wait", wait_none())  # type: ignore[attr-defined]
+
+
+def _gemini(monkeypatch: pytest.MonkeyPatch, method: str, *replies: Any) -> list[str]:
+    """Answer the SDK's requests with *replies*; returns the models that were asked."""
+    asked: list[str] = []
+
+    async def request(self: AsyncModels, *, model: str, **kw: Any) -> Any:
+        reply = replies[len(asked)]
+        asked.append(model)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(AsyncModels, method, request)
+    return asked
+
+
+async def test_llm_retries_use_up_the_budget(
+    monkeypatch: pytest.MonkeyPatch, no_waiting: None
+) -> None:
+    ok = SimpleNamespace(text="fine")
+    asked = _gemini(monkeypatch, "generate_content", OVERLOADED, OVERLOADED, ok, OVERLOADED, ok)
+    llm, budget = GeminiLLM(api_key="fake"), Budget("LLM", 4)
+    bench.count_requests(llm, budget)
+    assert await llm.generate("system", "user") == "fine"
+    assert budget.used == len(asked) == 3
+    with pytest.raises(RetryError):  # one request left, and it fails
+        await llm.generate("system", "user")
+    assert budget.used == len(asked) == 4
+
+
+async def test_embedding_retries_use_up_the_budget(
+    monkeypatch: pytest.MonkeyPatch, no_waiting: None
+) -> None:
+    ok = SimpleNamespace(embeddings=[SimpleNamespace(values=[1.0])])
+    asked = _gemini(monkeypatch, "embed_content", OVERLOADED, ok, OVERLOADED, ok)
+    embedder, budget = GeminiEmbedder(api_key="fake"), Budget("embedding", 3)
+    bench.count_requests(embedder, budget)
+    assert await embedder.embed_query("q") == [1.0]
+    assert budget.used == len(asked) == 2
+    with pytest.raises(BudgetReachedError):
+        await embedder.embed_query("q")
+    assert budget.used == len(asked) == 3
+
+
+async def test_retries_inside_the_cohere_and_openai_sdks_use_up_the_budget(
+    monkeypatch: pytest.MonkeyPatch, no_waiting: None
+) -> None:
+    """Both SDKs repeat a failed request by themselves, below the product's code."""
+    monkeypatch.setattr(bench.settings, "cohere_api_key", "fake")
+    replies = {
+        "api.cohere.com": {"id": "x", "results": [{"index": 0, "relevance_score": 0.9}]},
+        "api.openai.com": {
+            "object": "list",
+            "data": [{"object": "embedding", "index": 0, "embedding": [1.0]}],
+            "model": "m",
+            "usage": {"prompt_tokens": 1, "total_tokens": 1},
+        },
+    }
+    sent: list[str] = []
+
+    reranker, embedder = CohereReranker(), OpenAIEmbedder(api_key="fake")
+    budget = Budget("any", 100)
+    for provider in (reranker, embedder):
+        client = bench._http_client(provider)
+        http = import_module(type(client._transport).__module__.split(".")[0])  # httpx or httpx2
+
+        def respond(request: Any, http: Any = http) -> Any:
+            """Every first request fails, every second one works."""
+            sent.append(request.url.host)
+            if len(sent) % 2:
+                return http.Response(503)
+            return http.Response(200, json=replies[request.url.host])
+
+        client._transport = http.MockTransport(respond)
+        bench.count_requests(provider, budget)
+
+    found = await reranker.rerank("q", [SearchResult(chunk=LOAD, score=0.1, rank=1)], 1)
+    assert found[0].score == 0.9
+    assert (budget.used, len(sent)) == (2, 2)
+    assert await embedder.embed_query("q") == [1.0]
+    assert (budget.used, len(sent)) == (4, 4)
+
+
+async def test_run_counts_the_requests_of_its_providers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_waiting: None
+) -> None:
+    async def open_repo(*args: Any) -> Repository:
+        return REPO
+
+    async def fake_retrieve(
+        qs: Any,
+        repo: Any,
+        out: Any,
+        embedder: Any,
+        reranker: Any,
+        embeds: Any,
+        reranks: Any,
+        *a: Any,
+    ) -> None:
+        await embedder.embed_query("q")
+        assert (embeds.used, reranks.used) == (1, 0)
+        with pytest.raises(RerankerUnavailableError):
+            await reranker.rerank("q", [SearchResult(chunk=LOAD, score=0.1, rank=1)], 1)
+        assert (embeds.used, reranks.used) == (1, 0)  # --max-rerank 0: nothing was sent
+
+    async def fake_answer(qs: Any, repo: Any, out: Any, llm: Any, budget: Any, *a: Any) -> None:
+        await llm.generate("system", "user")
+        assert budget.used == 1
+
+    for name, value in (
+        ("database_url", bench.settings.database_url),  # run() changes it; this restores it
+        ("gemini_api_key", "fake"),
+        ("cohere_api_key", "fake"),
+        ("embedding_provider", "gemini"),
+        ("gemini_chat_model", "gemini-4-hydrogen"),
+    ):
+        monkeypatch.setattr(bench.settings, name, value)
+    monkeypatch.setattr(bench, "open_repo", open_repo)
+    monkeypatch.setattr(bench, "retrieve", fake_retrieve)
+    monkeypatch.setattr(bench, "answer", fake_answer)
+    _gemini(
+        monkeypatch,
+        "embed_content",
+        SimpleNamespace(embeddings=[SimpleNamespace(values=[1.0])]),
+    )
+    asked = _gemini(monkeypatch, "generate_content", SimpleNamespace(text="fine"))
+    common = {"questions": FIXTURE, "repo": "toylib", "out": tmp_path, "configs": None}
+    await bench.run(
+        argparse.Namespace(
+            command="retrieve", max_embed=5, max_rerank=0, rerank_rpm=None, **common
+        ),
+        QS,
+    )
+    await bench.run(
+        argparse.Namespace(command="answer", max_llm=5, llm_rpm=None, runs=1, **common), QS
+    )
+    assert asked == ["gemini-3.5-flash-lite"]  # whatever the product is set to
+
+
+# --- stored results ---------------------------------------------------------
+
+
+async def test_the_lines_shown_to_the_model_are_stored(tmp_path: Path) -> None:
+    """The prompt has up to 5 more lines on each side of a chunk, if the file is there."""
+    source = tmp_path / "repo" / "toylib" / "io.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("x = 1\n" * 33, encoding="utf-8", newline="\n")
+    on_disk = _repo(local_path=str(tmp_path / "repo"))
+    await _retrieve(tmp_path / "a", configs=("rrf",), repo=on_disk)
+    load, read = _rows(tmp_path / "a", "retrieval")[0]["retrieved"]
+    assert (load["start"], load["end"], load["shown"]) == (10, 14, [5, 19])
+    assert (read["start"], read["end"], read["shown"]) == (30, 35, [25, 33])
+    await _retrieve(tmp_path / "b", configs=("rrf",))  # no file: the stored chunk is shown
+    assert _rows(tmp_path / "b", "retrieval")[0]["retrieved"][0]["shown"] == [10, 14]
+
+
+async def test_a_half_written_last_line_is_dropped_and_done_again(tmp_path: Path) -> None:
+    await _retrieve(tmp_path, configs=("fts",))
+    path = tmp_path / "retrieval.jsonl"
+    whole = path.read_bytes()
+    for cut in (1, 40):  # only the line end is missing, or part of the row too
+        path.write_bytes(whole[:-cut])
+        assert len(bench.read_rows(path)) == SEARCHES - 1
+        await _retrieve(tmp_path, configs=("fts",))
+        rows = _rows(tmp_path, "retrieval")
+        assert len({(r["slice"], r["question"]) for r in rows}) == len(rows) == SEARCHES
+
+
+def test_a_broken_line_in_the_middle_is_an_error(tmp_path: Path) -> None:
+    path = tmp_path / "rows.jsonl"
+    path.write_text('{"a": 1}\n{"a": \n{"a": 3}\n', encoding="utf-8")
+    with pytest.raises(json.JSONDecodeError):
+        bench.read_rows(path)
+
+
+def test_rows_keep_unusual_line_separators(tmp_path: Path) -> None:
+    row = {"answer": "one\u2028two\x85three\nfour"}
+    bench.append_row(tmp_path / "rows.jsonl", row)
+    assert bench.read_rows(tmp_path / "rows.jsonl") == [row]
 
 
 # --- guards -----------------------------------------------------------------
@@ -378,6 +641,8 @@ def indexed(monkeypatch: pytest.MonkeyPatch) -> list[Repository]:
     monkeypatch.setattr(bench, "run_migrations", noop)
     monkeypatch.setattr(bench, "check_corpus", lambda qs, root: [])
     monkeypatch.setattr(bench, "git_head", lambda path: "aaaa")
+    monkeypatch.setattr(bench, "changed_files", lambda root: "")
+    monkeypatch.setattr(bench, "unverified", lambda qs, verify: [])
     return repos
 
 
@@ -436,15 +701,82 @@ async def test_wrong_ground_truth_is_refused(
         await open_repo(QS, FIXTURE, "toylib")
 
 
-async def test_unticked_verify_file_is_refused(indexed: list[Repository], tmp_path: Path) -> None:
-    indexed.append(REPO)
-    questions = tmp_path / "questions.json"
+def _verify_line(q: Any, box: str = "- [x]") -> str:
+    places = " or ".join(f"`{loc.file}:{loc.lines[0]}-{loc.lines[1]}`" for loc in q.expected)
+    return f"{box} **{q.id}** {q.question} **Open:** {places} **Facts:** {' '.join(q.answer)}"
+
+
+@pytest.mark.parametrize(
+    ("change", "left"),
+    [
+        (lambda lines: lines, []),
+        (lambda lines: [lines[0].replace("- [x]", "* [X]"), *lines[1:]], []),
+        (lambda lines: [], ["fake-001", "fake-002", "fake-003", "fake-004"]),
+        (lambda lines: lines[1:], ["fake-001"]),
+        (lambda lines: [lines[0].replace("[x]", "[ ]"), *lines[1:]], ["fake-001"]),
+        (lambda lines: [lines[0].replace("- [x]", "* [ ]"), *lines[1:]], ["fake-001"]),
+        (lambda lines: [lines[0].replace("a Banana", "an Apple"), *lines[1:]], ["fake-001"]),
+        (lambda lines: [lines[0].replace(":10-14", ":10-15"), *lines[1:]], ["fake-001"]),
+        (lambda lines: [lines[0].replace("banana file", "file"), *lines[1:]], ["fake-001"]),
+    ],
+    ids=["all", "star", "empty", "missing", "open", "open-star", "fact", "lines", "question"],
+)
+def test_every_question_needs_a_ticked_line_that_shows_it_as_it_is(
+    tmp_path: Path, change: Callable[[list[str]], list[str]], left: list[str]
+) -> None:
     verify = tmp_path / "VERIFY.md"
-    verify.write_text("- [x] fake-001\n- [ ] fake-002\n", encoding="utf-8")
-    with pytest.raises(SystemExit, match="1 question"):
-        await open_repo(QS, questions, "toylib")
-    verify.write_text("- [x] fake-001\n- [X] fake-002\n", encoding="utf-8")
-    assert (await open_repo(QS, questions, "toylib")) is REPO
+    lines = change([_verify_line(q) for q in QS.questions])
+    verify.write_text("# Checklist\n\n" + "\n".join(lines) + "\n", encoding="utf-8")
+    assert bench.unverified(QS, verify) == left
+
+
+async def test_an_unverified_set_is_refused(
+    indexed: list[Repository], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    indexed.append(REPO)
+    monkeypatch.undo()  # the real check, on a folder without a VERIFY.md
+    with pytest.raises(SystemExit, match=r"VERIFY\.md.*fake-001"):
+        await open_repo(QS, tmp_path / "questions.json", "toylib")
+
+
+async def test_a_set_without_a_pinned_commit_needs_no_checklist(
+    indexed: list[Repository], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The own-repo questions are a regression check, not a frozen benchmark."""
+    indexed.append(REPO)
+    monkeypatch.setattr(bench, "unverified", lambda qs, verify: ["fake-001"])
+    own = QS.model_copy(deep=True)
+    own.corpus.commit = None
+    assert (await open_repo(own, tmp_path / "questions.json", "toylib")) is REPO
+
+
+async def test_an_edited_checkout_is_refused(
+    indexed: list[Repository], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    indexed.append(REPO)
+    monkeypatch.setattr(bench, "changed_files", lambda root: "M toylib/io.py")
+    with pytest.raises(SystemExit, match=r"toylib/io\.py"):
+        await open_repo(QS, FIXTURE, "toylib")
+
+
+def test_changed_files_sees_edits_and_new_files_but_not_the_results(tmp_path: Path) -> None:
+    def git(*args: str) -> None:
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run(["git", *identity, *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init")
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
+    git("add", ".")
+    git("commit", "-m", "first")
+    results = tmp_path / "eval" / "results" / "2027-01-01"
+    results.mkdir(parents=True)
+    (results / "answers.jsonl").write_text("{}\n", encoding="utf-8")
+    assert bench.changed_files(tmp_path) == ""
+    (tmp_path / "new.py").write_text("", encoding="utf-8")
+    assert "new.py" in bench.changed_files(tmp_path)
+    (tmp_path / "new.py").unlink()
+    (tmp_path / "a.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+    assert "a.py" in bench.changed_files(tmp_path)
 
 
 def test_the_protocol_quotes_the_judge_prompt_exactly() -> None:

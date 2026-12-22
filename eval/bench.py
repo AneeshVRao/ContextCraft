@@ -20,14 +20,15 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 from metrics import Retrieved
-from questions import QuestionSet, check_corpus, load_questions
+from pydantic import BaseModel, StrictBool
+from questions import Question, QuestionSet, check_corpus, load_questions
 from report import report
 from tenacity import RetryError
 
@@ -41,13 +42,15 @@ from contextcraft.embeddings.base import (
     embedding_fingerprint,
     embedding_warnings,
 )
+from contextcraft.embeddings.gemini import GeminiEmbedder
+from contextcraft.embeddings.openai import OpenAIEmbedder
 from contextcraft.graph.expander import expand_with_deps
 from contextcraft.llm.base import BaseLLM
 from contextcraft.llm.gemini import GeminiLLM
 from contextcraft.models import CodeChunk, Repository, SearchResult
 from contextcraft.reranker.base import BaseReranker
 from contextcraft.reranker.cohere import CohereReranker, RerankerUnavailableError
-from contextcraft.search.context_builder import build_context
+from contextcraft.search.context_builder import _get_surrounding_lines, build_context
 from contextcraft.search.hybrid import SearchMode, down_weight_tests, hybrid_search
 
 EVAL = Path(__file__).parent
@@ -57,6 +60,7 @@ QUESTIONS = EVAL / "fastapi" / "questions.json"
 MODEL = "gemini-3.5-flash-lite"  # answerer and judge; never gemini-4-hydrogen (20 a day)
 TOP_K = 10
 RERANK_POOL = 20  # candidates sent to the reranker, as `contextcraft ask` does
+EMPTY_TRIES = 3  # an answer that is empty this often is stored as empty
 
 # rerank_deps starts from the stored rerank result, so it must come after it.
 RETRIEVAL_CONFIGS = ("fts", "vector", "rrf", "rerank", "rerank_deps")
@@ -86,10 +90,12 @@ class BudgetReachedError(Exception):
 
 @dataclass
 class Budget:
-    """Caps the calls to one provider and spaces them out."""
+    """Caps the requests one command sends to one provider, and spaces them out.
 
-    # ponytail: counts the harness's calls; retries inside the SDK wrappers are not seen,
-    # so keep the limit a little below the real quota.
+    ``count_requests`` connects it to the provider, so retries count too. It is not kept
+    between commands: each one starts at 0.
+    """
+
     name: str
     limit: int
     per_minute: float | None = None
@@ -98,26 +104,64 @@ class Budget:
 
     def require(self, calls: int) -> None:
         if self.used + calls > self.limit:
-            raise BudgetReachedError(f"{self.name} budget of {self.limit} calls reached")
+            raise BudgetReachedError(f"{self.name} budget of {self.limit} requests reached")
 
-    async def take(self) -> None:
-        """Wait for the next free slot and count one call."""
+    async def ready(self) -> None:
+        """Wait until the next request may be sent."""
         self.require(1)
         if self.per_minute and self._last is not None:
             wait = self._last + 60 / self.per_minute - time.perf_counter()
             if wait > 0:
                 await asyncio.sleep(wait)
+
+    async def take(self) -> None:
+        """Wait for the next free slot and count one request."""
+        await self.ready()
         self._last = time.perf_counter()
         self.used += 1
+
+
+def _http_client(provider: CohereReranker | OpenAIEmbedder) -> Any:  # of httpx or httpx2
+    if isinstance(provider, OpenAIEmbedder):
+        return provider._client._client
+    return provider.client._client_wrapper.httpx_client.httpx_client
+
+
+def count_requests(
+    provider: GeminiLLM | GeminiEmbedder | OpenAIEmbedder | CohereReranker, budget: Budget
+) -> None:
+    """Make every request of *provider* take from *budget* first, its retries included."""
+    if isinstance(provider, GeminiLLM | GeminiEmbedder):
+        # One SDK call is one request; the product's wrappers retry by calling it again.
+        models = provider.client.aio.models
+
+        def counted(send: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+            async def request(**kw: Any) -> Any:
+                await budget.take()
+                return await send(**kw)
+
+            return request
+
+        for name in ("generate_content", "embed_content"):
+            setattr(models, name, counted(getattr(models, name)))
+        return
+
+    # The Cohere and OpenAI SDKs also retry by themselves, so count at the HTTP client.
+    async def take(request: Any) -> None:
+        await budget.take()
+
+    _http_client(provider).event_hooks["request"].append(take)
 
 
 # --- files and guards -------------------------------------------------------
 
 
 def read_rows(path: Path) -> list[dict[str, Any]]:
+    """The stored rows, without a last line that a killed run left half-written."""
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    # Not splitlines(): it also splits at characters that an answer may contain.
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n")[:-1]]
 
 
 def append_row(path: Path, row: dict[str, Any]) -> None:
@@ -133,6 +177,11 @@ def _git(*args: str, cwd: Path = EVAL) -> str:
 
 def git_head(path: Path) -> str:
     return _git("rev-parse", "HEAD", cwd=path)
+
+
+def changed_files(root: Path) -> str:
+    """Edited and untracked files, except stored results (the own-repo run writes them)."""
+    return _git("status", "--porcelain", "--", ".", ":(exclude)eval/results", cwd=root)
 
 
 def code_version() -> str:
@@ -158,8 +207,25 @@ def check_questions(out: Path, qs: QuestionSet) -> None:
         sys.exit(f"The questions changed since {out} was made; run them again in a new folder")
 
 
+def unverified(qs: QuestionSet, verify: Path) -> list[str]:
+    """Ids of the questions without a ticked line in *verify* that shows them as they are now."""
+    text = verify.read_text(encoding="utf-8") if verify.exists() else ""
+    ticked = re.findall(r"^ *[-*+] \[[xX]\] (.*)", text, re.M)
+
+    def shown(q: Question, line: str) -> bool:
+        lines = [f"{loc.file}:{loc.lines[0]}-{loc.lines[1]}" for loc in q.expected if loc.lines]
+        return re.match(rf"\W*{re.escape(q.id)}\b", line) is not None and all(
+            part in line for part in (q.question, *q.answer, *lines)
+        )
+
+    return [q.id for q in qs.questions if not any(shown(q, line) for line in ticked)]
+
+
 def claim_out_dir(out: Path, qs: QuestionSet, repo: Repository) -> None:
-    """Record the setup in ``meta.json``, or refuse if *out* holds results of another one."""
+    """Record the setup in ``meta.json``, or refuse if *out* holds results of another one.
+
+    Also cuts off a half-written last line, or the next row would be appended to it.
+    """
     setup = {
         "corpus": qs.corpus.name,
         "corpus_commit": repo.last_commit_hash,
@@ -185,13 +251,20 @@ def claim_out_dir(out: Path, qs: QuestionSet, repo: Repository) -> None:
             f"{out} holds results of another setup (changed: {', '.join(changed)}); "
             "use a new --out folder"
         )
+    for rows in out.glob("*.jsonl"):
+        data = rows.read_bytes()
+        if not data.endswith(b"\n"):
+            rows.write_bytes(data[: data.rfind(b"\n") + 1])
 
 
 async def open_repo(qs: QuestionSet, questions_path: Path, name: str) -> Repository:
     """Return the indexed repo, or exit if a run on it would not be valid."""
     verify = questions_path.with_name("VERIFY.md")
-    if verify.exists() and (n := verify.read_text(encoding="utf-8").count("- [ ]")):
-        sys.exit(f"{verify}: {n} question(s) not verified yet; the set is not frozen")
+    if qs.corpus.commit and (left := unverified(qs, verify)):
+        sys.exit(
+            f"{verify}: {len(left)} question(s) not verified yet, or changed since they were "
+            f"ticked; the set is not frozen: {', '.join(left)}"
+        )
     await run_migrations()
     repos = await chunks_repo.list_repositories()
     repo = next((r for r in repos if name in (r.name, r.local_path)), None)
@@ -208,6 +281,8 @@ async def open_repo(qs: QuestionSet, questions_path: Path, name: str) -> Reposit
             f"The index of {repo.name} is at {repo.last_commit_hash}, its files are at {head}; "
             f"run: contextcraft index {root} --incremental"
         )
+    if changed := changed_files(root):
+        sys.exit(f"The checkout of {repo.name} has files that differ from its commit:\n{changed}")
     if problems := check_corpus(qs, root):
         sys.exit("Ground truth does not match the checkout:\n" + "\n".join(problems))
     return repo
@@ -216,7 +291,14 @@ async def open_repo(qs: QuestionSet, questions_path: Path, name: str) -> Reposit
 # --- retrieval --------------------------------------------------------------
 
 
-def to_retrieved(sr: SearchResult) -> Retrieved:
+def shown_lines(repo: Repository, c: CodeChunk) -> tuple[int, int]:
+    """The lines of *c* in the prompt, which adds a few around it if the file is on disk."""
+    excerpt = _get_surrounding_lines(repo.local_path, c.file_path, c.start_line, c.end_line)
+    numbers = re.findall(r"^ *(\d+) [│·] ", excerpt, re.M)
+    return (int(numbers[0]), int(numbers[-1])) if numbers else (c.start_line, c.end_line)
+
+
+def to_retrieved(repo: Repository, sr: SearchResult) -> Retrieved:
     c = sr.chunk
     return Retrieved(
         str(c.id),
@@ -227,6 +309,7 @@ def to_retrieved(sr: SearchResult) -> Retrieved:
         c.start_line,
         c.end_line,
         sr.score,
+        shown_lines(repo, c),
     )
 
 
@@ -234,6 +317,18 @@ async def fetch_chunks(ids: list[UUID]) -> dict[UUID, CodeChunk]:
     pool = await get_pool()
     rows = await pool.fetch("SELECT * FROM code_chunks WHERE id = ANY($1::uuid[])", ids)
     return {row["id"]: chunks_repo._row_to_chunk(row) for row in rows}
+
+
+async def embedded_chunks(repo_id: UUID, folder: str) -> int:
+    """How many chunks an exact vector search of *folder* ("" = everything) can return."""
+    pool = await get_pool()
+    n: int = await pool.fetchval(
+        "SELECT count(*) FROM code_chunks "
+        "WHERE repo_id = $1 AND embedding IS NOT NULL AND starts_with(file_path, $2)",
+        repo_id,
+        folder,
+    )
+    return n
 
 
 async def load_results(stored: list[dict[str, Any]]) -> list[SearchResult]:
@@ -260,7 +355,7 @@ async def embed_question(text: str, embedder: BaseEmbedder, budget: Budget) -> d
     cache = json.loads(CACHE.read_text(encoding="utf-8")) if CACHE.exists() else {}
     key = f"{embedding_fingerprint()}|{text}"
     if key not in cache:
-        await budget.take()
+        budget.require(1)
         start = time.perf_counter()
         vector = await embedder.embed_query(text)
         cache[key] = {"vector": vector, "seconds": time.perf_counter() - start}
@@ -291,6 +386,11 @@ async def retrieve(
     done = {(r["slice"], r["config"], r["question"]): r for r in read_rows(path)}
     prefix = qs.corpus.library_prefix
     slices = {"full": None} | ({"exact": "", "library": prefix} if prefix else {})
+    available = {
+        name: await embedded_chunks(repo.id, folder)
+        for name, folder in slices.items()
+        if folder is not None
+    }
     todo = [
         (name, folder, config, q)
         for name, folder in slices.items()
@@ -312,18 +412,26 @@ async def retrieve(
             latency = base["latency_s"]
         else:
             rerank = config == "rerank"
+            top_k = RERANK_POOL if rerank else TOP_K
             modes: dict[str, SearchMode] = {"fts": "fts", "vector": "vector"}
             if rerank:
-                await rerank_budget.take()  # before the clock starts: pacing is not latency
+                await rerank_budget.ready()  # before the clock starts: pacing is not latency
             start = time.perf_counter()
             results = await hybrid_search(
                 vector,
                 q.question,
                 [repo.id],
-                top_k=RERANK_POOL if rerank else TOP_K,
+                top_k=top_k,
                 mode=modes.get(config, "hybrid"),
                 path_prefix=folder,
             )
+            # Only the approximate index may miss chunks; full-text search may match none.
+            wanted = min(top_k, available[name]) if name in available and config != "fts" else 0
+            if len(results) < wanted:
+                sys.exit(
+                    f"{name} {config} {q.id}: the exact search returned {len(results)} chunks "
+                    f"instead of {wanted}. This is a fault, so it was not stored"
+                )
             if rerank:
                 assert reranker is not None
                 results = await reranker.rerank(q.question, results, TOP_K)
@@ -333,8 +441,8 @@ async def retrieve(
             "slice": name,
             "config": config,
             "question": q.id,
-            "retrieved": [asdict(to_retrieved(r)) for r in results],
-            "deps": [asdict(to_retrieved(r)) for r in deps],
+            "retrieved": [asdict(to_retrieved(repo, r)) for r in results],
+            "deps": [asdict(to_retrieved(repo, r)) for r in deps],
             "in_context": context_for(repo, results, deps)[1],
             "latency_s": latency,
             "embed_s": embedding["seconds"],
@@ -347,22 +455,18 @@ async def retrieve(
 # --- answers ----------------------------------------------------------------
 
 
-def make_llm() -> GeminiLLM:
-    return GeminiLLM(model=MODEL)
+class Verdict(BaseModel):
+    facts: list[StrictBool]
+    contradicts: StrictBool
 
 
-def parse_verdict(reply: str, n_facts: int) -> tuple[list[bool], bool] | None:
-    """(facts, contradicts) from the judge's reply, or None if it is not what was asked."""
+def parse_verdict(reply: str, n_facts: int) -> Verdict | None:
+    """The judge's reply, or None if it is not what was asked."""
     try:
-        verdict = json.loads(reply[reply.index("{") : reply.rindex("}") + 1])
-        facts, contradicts = verdict["facts"], verdict["contradicts"]
-    except (ValueError, KeyError):
+        verdict = Verdict.model_validate_json(reply[reply.index("{") : reply.rindex("}") + 1])
+    except ValueError:
         return None
-    if not isinstance(facts, list) or len(facts) != n_facts:
-        return None
-    if not all(isinstance(v, bool) for v in [*facts, contradicts]):
-        return None
-    return facts, contradicts
+    return verdict if len(verdict.facts) == n_facts else None
 
 
 async def answer(
@@ -391,7 +495,6 @@ async def answer(
         if (config, run, q.id) not in done
     ]
     for run, config, q in todo:
-        budget.require(2)  # an answer without a judge call left would be wasted
         if config == "closed_book":
             system, user = CLOSED_BOOK_PROMPT.format(corpus=qs.corpus.name), q.question
         else:
@@ -403,61 +506,79 @@ async def answer(
             # The same message as `contextcraft ask` (cli/main.py:_ask_async).
             system = LLM_SYSTEM_PROMPT
             user = f"## Code Context\n\n{context}\n\n## Question\n\n{q.question}"
-        await budget.take()
-        text = await llm.generate(system, user)
-        if not text.strip():
-            print(f"{config} run {run} {q.id}: empty answer, will retry next time")
-            continue
-        facts = "\n".join(f"{i}. {fact}" for i, fact in enumerate(q.answer, start=1))
-        await budget.take()
-        reply = await llm.generate(
-            JUDGE_PROMPT, f"QUESTION: {q.question}\n\nKEY FACTS:\n{facts}\n\nANSWER:\n{text}"
-        )
-        verdict = parse_verdict(reply, len(q.answer))
+        for attempt in range(1, EMPTY_TRIES + 1):
+            budget.require(2)  # an answer without a judge call left would be wasted
+            text = await llm.generate(system, user)
+            if text.strip():
+                facts = "\n".join(f"{i}. {fact}" for i, fact in enumerate(q.answer, start=1))
+                budget.require(1)  # retries may have used it up
+                reply = await llm.generate(
+                    JUDGE_PROMPT,
+                    f"QUESTION: {q.question}\n\nKEY FACTS:\n{facts}\n\nANSWER:\n{text}",
+                )
+                verdict = parse_verdict(reply, len(q.answer))
+                break
+            print(f"{config} run {run} {q.id}: empty answer, {attempt} of {EMPTY_TRIES} tries")
+        else:  # stored, or a question that is always blocked would block the report too
+            text, verdict = "", Verdict(facts=[False] * len(q.answer), contradicts=False)
         if verdict is None:
             print(f"{config} run {run} {q.id}: unusable judge reply, will retry next time")
             continue
         # No scores: runs take days, and a metric fixed in between must apply to all of them.
         row = {"question": q.id, "config": config, "run": run, "answer": text}
-        append_row(path, row | {"facts": verdict[0], "contradicts": verdict[1]})
+        append_row(path, row | verdict.model_dump())
         print(f"{config} run {run} {q.id}")
 
 
 # --- command line -----------------------------------------------------------
 
 
+def use_custom_plans() -> None:
+    """Plan every search for its own question, as in `contextcraft ask`, a new process each time.
+
+    On a connection that stays open, Postgres may switch to one shared plan after 5 searches,
+    and that plan can be an exact scan instead of the approximate index. Call this before the
+    pool opens: asyncpg sends unknown URL options to the server as settings.
+    """
+    separator = "&" if "?" in settings.database_url else "?"
+    settings.database_url += f"{separator}plan_cache_mode=force_custom_plan"
+
+
 async def run(args: argparse.Namespace, qs: QuestionSet) -> None:
+    use_custom_plans()
     try:
         repo = await open_repo(qs, args.questions, args.repo)
         if args.command == "retrieve":
             configs = args.configs or RETRIEVAL_CONFIGS
-            await retrieve(
-                qs,
-                repo,
-                args.out,
-                _get_embedder(),
-                CohereReranker() if "rerank" in configs else None,
-                Budget("embedding", args.max_embed),
-                Budget("rerank", args.max_rerank, args.rerank_rpm),
-                configs,
-            )
+            embeds = Budget("embedding", args.max_embed)
+            reranks = Budget("rerank", args.max_rerank, args.rerank_rpm)
+            embedder = _get_embedder()
+            count_requests(embedder, embeds)
+            reranker = CohereReranker() if "rerank" in configs else None
+            if reranker:
+                count_requests(reranker, reranks)
+            await retrieve(qs, repo, args.out, embedder, reranker, embeds, reranks, configs)
         else:
             budget = Budget("LLM", args.max_llm, args.llm_rpm)
+            llm = GeminiLLM(model=MODEL)
+            count_requests(llm, budget)
             configs = args.configs or ANSWER_CONFIGS
-            await answer(qs, repo, args.out, make_llm(), budget, configs, args.runs)
+            await answer(qs, repo, args.out, llm, budget, configs, args.runs)
     except (
         BudgetReachedError,
         EmbeddingQuotaExhaustedError,
         RerankerUnavailableError,
         RetryError,
     ) as exc:
-        sys.exit(f"Stopped: {exc}. Results so far are saved; run the same command to continue.")
+        reason = exc.last_attempt.exception() if isinstance(exc, RetryError) else exc
+        sys.exit(f"Stopped: {reason}. Results so far are saved; run the same command to continue.")
     finally:
         await close_pool()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="ContextCraft benchmark runner")
+    limit = "requests this one command may send, retries included (default: %(default)s)"
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("check", "retrieve", "answer"):
         p = commands.add_parser(name)
@@ -470,12 +591,12 @@ def main() -> None:
         known = RETRIEVAL_CONFIGS if name == "retrieve" else ANSWER_CONFIGS
         p.add_argument("--configs", nargs="+", choices=known)
         if name == "retrieve":
-            p.add_argument("--max-embed", type=int, default=100)
-            p.add_argument("--max-rerank", type=int, default=200)
+            p.add_argument("--max-embed", type=int, default=100, help=limit)
+            p.add_argument("--max-rerank", type=int, default=200, help=limit)
             p.add_argument("--rerank-rpm", type=float, default=10)
         else:
             p.add_argument("--runs", type=int, default=3)
-            p.add_argument("--max-llm", type=int, default=480)
+            p.add_argument("--max-llm", type=int, default=480, help=limit)
             p.add_argument("--llm-rpm", type=float, default=10)
     p = commands.add_parser("report")
     p.add_argument("--questions", type=Path, default=QUESTIONS)

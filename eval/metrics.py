@@ -49,6 +49,7 @@ class Retrieved:
     start: int
     end: int
     score: float
+    shown: tuple[int, int]  # the lines in the prompt, which adds a few around the chunk
 
 
 def matches(chunk: Retrieved, loc: Location) -> bool:
@@ -61,7 +62,8 @@ def matches(chunk: Retrieved, loc: Location) -> bool:
       alone would accept an ``@overload`` stub);
     - a method whose chunk has no parent, because the parser lost its class: same method
       name and overlapping lines;
-    - ``partial`` (a piece of a split function): same qualified name;
+    - ``partial`` (a piece of a split function): the same, so only the piece that holds
+      the expected lines counts;
     - a field group of a class: the class is expected and the lines overlap;
     - module-level code, which has no name of its own: overlapping lines.
 
@@ -76,7 +78,7 @@ def matches(chunk: Retrieved, loc: Location) -> bool:
     if chunk.type == "module":
         return overlap
     if loc.symbol == (f"{chunk.parent}.{chunk.name}" if chunk.parent else chunk.name):
-        return overlap or chunk.type == "partial"
+        return overlap
     if chunk.parent is None and loc.symbol.endswith(f".{chunk.name}"):
         return overlap
     return chunk.type == "class" and chunk.parent == loc.symbol and overlap
@@ -119,29 +121,49 @@ def correctness(facts: Sequence[bool], contradicts: bool) -> float:
     return 0.0 if contradicts else sum(facts) / len(facts)
 
 
+# Line numbers as models write them: "12", "12-14", "L12-L14", "12 to 14", "1-5, 9-12".
+# A lone number followed by a word is not a line: "a.py:12, 3 functions".
+_LINE = r"L?\d+(?!\d)"
+_RANGE = rf"{_LINE} *(?:[-\u2013\u2014]|to|through) *{_LINE}"
+_LINES = rf"(?>((?:{_RANGE}|{_LINE})(?:(?:, *(?:and )?| and )(?:{_RANGE}|{_LINE}(?! *\w)))*))"
+_OF = r"[ ,]*(?:of|in|from) (?:the )?(?:file )?[`*\[(]*"
+# Names that are read as files even if they are not in the context. ".js" needs a folder
+# (Node.js is not a file); .json, .yaml and .html are left out, as they are often URL paths.
+_FILE = r"[\w./-]*\w\.(?:pyi?|jsx|tsx?|go|md|rst|toml|cfg|ini)|[\w.-]*/[\w./-]*\w\.js"
+
+
 def is_grounded(answer: str, context: Sequence[Retrieved]) -> bool:
-    """Whether the answer cites its context correctly (no LLM involved).
+    """Whether the answer cites its context, and nothing else (no LLM involved).
 
-    It must name the path of at least one file in the context, and every line range
-    written right after such a path (``a.py:12-14``, ``a.py (lines 12-14)``) must lie
-    inside one retrieved chunk of that file.
+    - It names the full path of at least one file in the context.
+    - Every file it names is in the context. ``io.py`` may stand for ``toylib/io.py``.
+    - Every line it cites next to a file name was shown to the model from that file.
 
-    Example, with ``a.py`` lines 10-20 in the context: "see a.py:12" is grounded,
-    "see a.py:99" and "see b.py:12" are not.
+    Example, with lines 10-20 of ``a.py`` in the prompt: "see a.py:12" is grounded;
+    "see a.py:99", "lines 40-44 of a.py" and "see a.py:12 and b.py" are not.
     """
-    # A colon counts only right before the number, and nothing may cross a line break:
-    # "a.py:" and then a numbered list and "a.py: 3 functions" cite no lines.
-    # ponytail: reads one range per path mention; "a.py:1-5, 9-12" checks only 1-5.
-    number = r"L?(\d+)(?: *[-\u2013] *L?(\d+))?"
-    spans = rf"(?![\w/])(?:[`*\])]*(?::|[ ,:(]*\blines? *){number})?"
+    shown: dict[str, set[int]] = {}
+    for c in context:
+        shown.setdefault(c.file, set()).update(range(c.shown[0], c.shown[1] + 1))
+    known = [re.escape(file) for file in sorted(shown, key=len, reverse=True)]
+    path = rf"(?<![\w/.-])(?:{'|'.join([*known, _FILE])})(?![\w/])"
+    # ponytail: reads line numbers right before or after a file name, on the same line of
+    # text. "a.py does it. See line 99" is not read as a citation of line 99.
+    citation = (
+        rf"(?:\b[Ll]ines? *{_LINES}{_OF})?({path})"
+        rf"(?:[`*\])]*(?::|#|[ ,:(]*(?:\w+ ){{0,2}}[Ll]ines? *){_LINES}(?!{_OF}{path}))?"
+    )
     cited = False
-    for file in {c.file for c in context}:
-        for m in re.finditer(r"(?<![\w/.-])" + re.escape(file) + spans, answer):
-            cited = True
-            if m[1] is None:
-                continue
-            start, end = int(m[1]), int(m[2] or m[1])
-            if not any(c.file == file and c.start <= start <= end <= c.end for c in context):
+    for before, name, after in re.findall(citation, re.sub(r"\w+://\S+", "", answer)):
+        name = name.removeprefix("./")
+        files = [file for file in shown if file == name or file.endswith(f"/{name}")]
+        if not files:
+            return False
+        cited = cited or name in shown
+        for lines in re.findall(rf"{_RANGE}|{_LINE}", f"{before} , {after}"):
+            numbers = [int(n) for n in re.findall(r"\d+", lines)]
+            start, end = numbers[0], numbers[-1]
+            if start > end or not any(shown[f].issuperset(range(start, end + 1)) for f in files):
                 return False
     return cited
 
