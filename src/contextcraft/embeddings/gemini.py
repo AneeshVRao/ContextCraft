@@ -41,8 +41,13 @@ except ImportError:  # pragma: no cover - aiohttp is optional
     pass
 
 
+# The API counts a minute by arrival, and requests take different times to arrive. With exactly
+# 60 s, the end of one full window and the start of the next can land in the same minute.
+WINDOW_SECONDS = 62
+
+
 class _TokenWindow:
-    """Keeps the tokens sent in any 60 s within ``settings.embedding_tokens_per_minute``."""
+    """Keeps the tokens the API gets in any 60 s within ``embedding_tokens_per_minute``."""
 
     def __init__(self) -> None:
         self._sent: deque[tuple[float, int]] = deque()  # (time it leaves the window, tokens)
@@ -58,7 +63,7 @@ class _TokenWindow:
         async with self._turn:
             while (wait := self._ready_at(budget - tokens) - time.monotonic()) > 0:
                 await asyncio.sleep(wait)
-            self._sent.append((time.monotonic() + 60, tokens))
+            self._sent.append((time.monotonic() + WINDOW_SECONDS, tokens))
 
     def _ready_at(self, room: int) -> float:
         """When at most *room* tokens are left in the window and no pause is on."""

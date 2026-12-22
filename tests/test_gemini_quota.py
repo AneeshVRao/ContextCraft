@@ -219,6 +219,17 @@ async def test_a_burst_over_the_token_budget_waits_instead_of_sending(
     assert _busiest_minute(sent) == 800
 
 
+async def test_full_windows_do_not_overlap_when_requests_arrive_late(
+    clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The API counts when a request arrives, up to 2 s after it was sent."""
+    monkeypatch.setattr(gemini.settings, "embedding_tokens_per_minute", 1000)
+    emb, sent = _timed_embedder(clock, {})
+    await emb.embed(["x" * 1600] * 6)
+    arrived = [(t + 1.9 * (i % 4 < 2), n) for i, (t, n) in enumerate(sent)]
+    assert _busiest_minute(sorted(arrived)) == 800
+
+
 async def test_texts_within_the_budget_are_not_slowed_down(clock: _Clock) -> None:
     emb, _ = _timed_embedder(clock, {})
     await emb.embed(["x" * 400] * 10)
@@ -233,8 +244,8 @@ async def test_a_text_larger_than_the_whole_budget_is_sent_alone(
     emb, sent = _timed_embedder(clock, {})
     await emb.embed(["x" * 400, "x" * 40_000, "x" * 400])
     times = [t for t, _ in sent]
-    assert times[1] - times[0] >= 60
-    assert times[2] - times[1] >= 60
+    assert times[1] - times[0] >= 62
+    assert times[2] - times[1] >= 62
 
 
 @pytest.mark.parametrize("quota", [PER_MINUTE, TOKENS_PER_MINUTE])
@@ -320,7 +331,7 @@ async def test_a_request_already_waiting_for_the_window_honours_a_later_pause(
     window = gemini._TokenWindow()
     await window.reserve("x" * 3600)
     start = clock.now
-    waiting = asyncio.create_task(window.reserve("x" * 3600))  # would go at start + 60
+    waiting = asyncio.create_task(window.reserve("x" * 3600))  # would go at start + 62
     await asyncio.sleep(30)
     window.back_off(200)
     await waiting
