@@ -1,0 +1,34 @@
+{
+  "corpus": {"name": "toylib 1.0 (made up for these tests)", "commit": "aaaa", "library_prefix": "toylib/"},
+  "questions": [
+    {
+      "id": "fake-001", "split": "test", "type": "where-is-it-defined", "phrasing": "code-terms",
+      "question": "Where does toylib load a banana file?", "source": "own",
+      "expected": [{"file": "toylib/io.py", "symbol": "load", "lines": [10, 14]}],
+      "answer": ["load() in toylib/io.py", "it returns a Banana"]
+    },
+    {
+      "id": "fake-002", "split": "test", "type": "why-does-it-do-this", "phrasing": "everyday",
+      "question": "Why does my banana go brown when I read it twice?",
+      "source": "https://github.com/example/toylib/issues/1",
+      "expected": [{"file": "toylib/io.py", "symbol": "Reader.read", "lines": [31, 33]}],
+      "answer": ["the reader caches the peel", "the cache is never cleared", "a new Reader starts fresh"]
+    },
+    {
+      "id": "fake-003", "split": "test", "type": "multi-hop", "phrasing": "code-terms",
+      "question": "How does a banana get from the docs example into Reader?", "source": "own",
+      "expected": [
+        {"file": "docs/example.py", "symbol": "main", "lines": [1, 4]},
+        {"file": "toylib/io.py", "symbol": "Reader.read", "lines": [31, 33]}
+      ],
+      "all_required": true,
+      "answer": ["main() builds a Reader", "Reader.read() peels it"]
+    },
+    {
+      "id": "fake-004", "split": "dev", "type": "how-does-it-work", "phrasing": "everyday",
+      "question": "How are bananas counted?", "source": "own",
+      "expected": [{"file": "toylib/count.py", "symbol": "LIMIT", "lines": [3, 3]}],
+      "answer": ["one by one", "up to LIMIT"], "notes": "moved to dev in a made-up story"
+    }
+  ]
+}

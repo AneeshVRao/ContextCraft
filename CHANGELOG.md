@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Evaluation harness** — `eval/bench.py` replaces `eval/run_eval.py`: five retrieval configurations plus a closed-book run, scored on hit@k, MRR@10, answer correctness and grounded citations, with 95% bootstrap intervals. Runs are resumable and stop at a call budget. The ten own-repo questions moved to `eval/own_repo/questions.json`.
 - **Multi-day indexing** — `contextcraft index --embed-limit N` stores every chunk, then embeds at most N chunks that have no vector yet, committing each batch (`CONTEXTCRAFT_EMBEDDING_BATCH_SIZE`, default 100) on its own. A run stopped by the daily quota or an error keeps the batches already committed; run the same command the next day to continue. `contextcraft status` shows embedding progress per repo, `ask` and `POST /ask` warn while a searched repo is partly embedded, and the eval refuses to run on one.
 - **Releases from tags** — pushing `vX.Y.Z` runs the CI suite, builds and checks the package, publishes to PyPI with trusted publishing (only from a commit on `main`, and only when the tag matches the version) and creates a GitHub Release from the CHANGELOG; `vX.Y.ZrcN` publishes to TestPyPI. CI also reports test coverage of `src/` in each run's summary.
 

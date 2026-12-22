@@ -26,6 +26,9 @@ def with_database(url: str, name: str) -> str:
 # On import, so it is done before any test module loads. The environment variable covers
 # new Settings() objects and subprocesses, and wins over .env.
 settings.database_url = with_database(settings.database_url, TEST_DB)
+# Tests expect the default search to find every chunk, which the approximate vector index doesn't
+# promise. Postgres does use it on a tiny table if autovacuum last saw that table empty.
+settings.database_url += f"{'&' if '?' in settings.database_url else '?'}enable_indexscan=off"
 os.environ["CONTEXTCRAFT_DATABASE_URL"] = settings.database_url
 
 _unreachable: str | None = None

@@ -1,39 +1,65 @@
-# ContextCraft Evaluation Harness
+# Evaluation
 
-This directory contains a lightweight RAGAS-style evaluation harness to measure the retrieval quality of ContextCraft on its own codebase.
+Measures how well ContextCraft finds the right code, and how good the answers are.
 
-## Metrics Measured
+- **FastAPI benchmark** (`fastapi/`): questions about a repository ContextCraft was not built on.
+  The rules, metrics and configurations are in [fastapi/PROTOCOL.md](fastapi/PROTOCOL.md).
+- **Own-repo regression** (`own_repo/`): 10 questions about ContextCraft itself, to notice when a
+  change makes things worse. Tuning against these is fine.
 
-1. **Source Hit Rate**: Does the exact file containing the answer appear in the top-K retrieved chunks?
-2. **Faithfulness**: Does the LLM-generated answer accurately reflect the provided "ground truth" (evaluated by an LLM-as-a-judge)?
-3. **Latency**: p50 retrieval latency.
+| File | |
+|---|---|
+| `bench.py` | runs the searches and answers |
+| `metrics.py` | the metrics, each with its formula and a worked example |
+| `questions.py` | the question format and the check of the ground truth against the code |
+| `report.py` | turns results into the tables of `BENCHMARK.md` |
 
-## Running the Eval
+## Own-repo regression run
 
-Make sure your local ContextCraft instance is indexed (`contextcraft index .`).
+Needs Postgres, a Gemini key and a Cohere key. Index first, then:
 
-To evaluate baseline RRF performance (no reranker):
 ```bash
-python eval/run_eval.py
+python eval/bench.py retrieve --questions eval/own_repo/questions.json --repo contextcraft --out eval/results/DATE-own
+python eval/bench.py answer --questions eval/own_repo/questions.json --repo contextcraft --out eval/results/DATE-own
+python eval/bench.py report --questions eval/own_repo/questions.json --out eval/results/DATE-own
 ```
 
-To evaluate with the Cohere reranker enabled:
-```bash
-python eval/run_eval.py --rerank
-```
+`--configs rrf` limits a run to one configuration, which needs no Cohere key. A run that stops
+(budget, daily quota, network) continues when the same command is run again. Every request uses API
+quota. `--help` lists the limits: they include retries, and count per command, not per day.
 
-## Changes to the eval set
+The checkout must be clean, apart from `eval/results/`: the prompt is built from the files on disk.
 
-- **Q3 reworded after the 2026-12-10 benchmark.** It asked "How is the git blame cache implemented?", but there is no cache: blame runs once per file and is sliced per chunk. Every answer correctly said so and the judge failed all 9 of them. It now asks "How is git blame computed for each code chunk?" with a ground truth that describes `get_file_blame` and `get_chunk_blame`. Q3 scores from before this change are not comparable with later runs.
-
-## Adding Test Cases
-
-Open `test_cases.json` and add an object:
+## Question format
 
 ```json
 {
-  "question": "What does the get_pool function do?",
-  "expected_sources": ["src/contextcraft/db/connection.py"],
-  "ground_truth": "It returns a global asyncpg connection pool, creating it with exponential backoff on the first call."
+  "id": "fa-017",
+  "split": "test",
+  "type": "how-does-it-work",
+  "phrasing": "everyday",
+  "question": "…",
+  "source": "https://github.com/fastapi/fastapi/discussions/…",
+  "expected": [{"file": "fastapi/routing.py", "symbol": "APIRouter.app", "lines": [2981, 3012]}],
+  "answer": ["key fact 1", "key fact 2"],
+  "notes": ""
 }
 ```
+
+`expected` lists the acceptable locations; `"all_required": true` asks for all of them. `symbol`
+is a function, a class, `Class.method` or a module-level name. For a function inside a function,
+name the outer one and narrow `lines`. `python eval/bench.py check --corpus PATH` checks every
+location against the code, without a database or API calls.
+
+## Changes to the own-repo questions
+
+- **2026-12-22:** `ast_parser.py` is no longer an accepted location for own-002 (the 800-token
+  limit): it never mentions the limit, so finding it was a false hit.
+- **2026-12-21:** the ground truths became lists of key facts, scored by the answer-correctness
+  rubric in the protocol. The Q4 ground truth was wrong and is corrected: `--incremental` compares
+  with the last indexed commit, not with `HEAD`. Answer scores are not comparable with the
+  "faithful answers" of the 2026-12-10 run in `BENCHMARK.md`.
+- **After the 2026-12-10 benchmark:** Q3 asked "How is the git blame cache implemented?", but
+  there is no cache: blame runs once per file and is sliced per chunk. Every answer correctly said
+  so and the judge failed all 9 of them. It now asks "How is git blame computed for each code
+  chunk?". Q3 scores from before this change are not comparable with later runs.

@@ -85,6 +85,7 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["eval"]  # tests import the benchmark modules (metrics, questions, bench)
 asyncio_mode = "auto"
 filterwarnings = [
     "ignore::FutureWarning:tree_sitter",

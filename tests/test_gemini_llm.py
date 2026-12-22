@@ -88,3 +88,16 @@ async def test_other_server_errors_are_not_retried(monkeypatch: pytest.MonkeyPat
     with pytest.raises(errors.ServerError):
         await _collect(llm, [])
     assert outcomes == [["ok"]]
+
+
+async def test_generate_returns_empty_text_for_a_blocked_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The SDK's ``response.text`` is None then; str() made it the word "None"."""
+    llm = GeminiLLM(api_key="test")
+
+    async def generate_content(**_: Any) -> Any:
+        return type("R", (), {"text": None})()
+
+    monkeypatch.setattr(llm.client.aio.models, "generate_content", generate_content)
+    assert await llm.generate("system", "question") == ""

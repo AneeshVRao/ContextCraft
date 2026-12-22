@@ -65,10 +65,9 @@ pgdata/
 logs/
 
 # --- EVAL HARNESS OUTPUTS ---
-eval/results/
+# eval/results/ is committed: every published number is traceable to it.
+eval/.cache/
 eval/outputs/
-eval/*.json
-!eval/test_cases.json
 
 # --- BENCHMARK ARTIFACTS ---
 benchmark_raw/

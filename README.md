@@ -341,14 +341,16 @@ grammar maps in `src/contextcraft/models.py` and the node-type tables in
 ## Evaluation
 
 ```bash
-python eval/run_eval.py --runs 3
-python eval/run_eval.py --rerank --runs 3
-python eval/run_eval.py --rerank --deps --runs 3
+python eval/bench.py retrieve --questions eval/own_repo/questions.json --repo contextcraft --out eval/results/DATE
+python eval/bench.py answer --questions eval/own_repo/questions.json --repo contextcraft --out eval/results/DATE
+python eval/bench.py report --questions eval/own_repo/questions.json --out eval/results/DATE
 ```
 
-Measures source hit rate (does the right file appear?), faithfulness (does the
-answer cover the ground truth?), and retrieval latency (P50/P95). Full results
-and methodology: [BENCHMARK.md](https://github.com/AneeshVRao/ContextCraft/blob/main/BENCHMARK.md).
+Measures whether the right code is retrieved (hit@5, hit@10, MRR@10), whether the
+answer states the key facts and cites its sources correctly, and latency (P50/P95).
+How it works:
+[eval/README.md](https://github.com/AneeshVRao/ContextCraft/blob/main/eval/README.md).
+The latest published results, from the previous version of the harness: [BENCHMARK.md](https://github.com/AneeshVRao/ContextCraft/blob/main/BENCHMARK.md).
 
 ---
 
