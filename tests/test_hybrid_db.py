@@ -173,7 +173,8 @@ async def test_path_prefix_search_can_never_use_the_approximate_index(
     ]
     await chunks_repo.insert_chunks([*outside, *inside])
     await chunks_repo.create_hnsw_index()
-    conn = await asyncpg.connect(settings.database_url, server_settings=planner)
+    allowed = {"enable_indexscan": "on"}  # conftest.py turns it off
+    conn = await asyncpg.connect(settings.database_url, server_settings=allowed | planner)
     pool = ExplainingPool(conn)
 
     async def get_pool() -> ExplainingPool:

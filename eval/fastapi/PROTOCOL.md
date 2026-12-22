@@ -105,8 +105,9 @@ Definitions with worked examples are in [`metrics.py`](../metrics.py).
 
 ### Grounded
 
-The check reads file names and the line numbers next to them, in the usual forms: `a.py:12-14`,
-`a.py#L12`, `a.py (lines 12 and 40)`, `a.py at line 12`, `lines 12-14 of a.py`.
+The check reads file names, and line numbers in the usual forms: `a.py:12-14`, `a.py#L12`,
+`a.py (12-14)`, `line 12`, `lines 12-14 and 40`, `L12-L14`. Lines belong to the nearest file named
+before them, also on an earlier line of the answer; `lines 12-14 of a.py` belong to `a.py`.
 
 - At least one file must be named by its full path. After that, `io.py` may stand for
   `toylib/io.py`.
@@ -116,7 +117,9 @@ The check reads file names and the line numbers next to them, in the usual forms
   answer ungrounded, even if it is only an example name such as `main.py`.
 - Not read as files: web addresses, `.json`, `.yaml` and `.html` names (often URL paths, such as
   `/openapi.json`), and `.js` names without a folder (`Node.js`).
-- Not read as a citation: a line number in another sentence than its file.
+- Not read as lines: a number in another form (`a.py, 12`), a last number in a list that is
+  followed by a word (`lines 12 and 40 show`), and lines before the first file name in the answer,
+  unless that name is on the same line of text.
 
 ### Empty answers
 
@@ -139,7 +142,8 @@ Reply with only this JSON, with one true/false per key fact, in order:
 {"facts": [true, false], "contradicts": false}
 ```
 
-A reply in any other form is not scored; that question is asked again on the next run.
+A reply in any other form is not scored; that question is asked again on the next run. The report
+needs every question, so it can't be made while one never gets a usable verdict.
 
 ## Statistics
 
@@ -153,8 +157,7 @@ A reply in any other form is not scored; that question is asked again on the nex
 
 1. **Freeze first.** The set is frozen once the author has ticked every box in `VERIFY.md` and
    this file and the questions are merged. The runner refuses the set unless every question has a
-   ticked line there that still shows its question, facts and lines as they are in
-   `questions.json`. The freeze commit is quoted in `BENCHMARK.md`.
+   ticked line there that shows exactly what `questions.json` says now. The freeze commit is quoted in `BENCHMARK.md`.
 2. **Never tune against this set.** If a question's failure leads to a code change, it moves from
    the `test` split to `dev` and is logged below. Headline numbers use `test` only.
 3. **Corrections after the freeze** (a wrong line or fact) are logged below too, and every
