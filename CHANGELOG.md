@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Gemini tokens-per-minute limit** — indexing sent requests without counting tokens, so a run of large chunks hit the free tier's 30,000 tokens per minute, and because the API answers with `retryDelay: "0s"`, all retries failed within the same minute. The embedder now keeps the tokens sent in any 60 seconds within `CONTEXTCRAFT_EMBEDDING_TOKENS_PER_MINUTE` (default 27,000), and a per-minute 429 pauses all requests until the minute has passed (at least 10 s, up to 5 tries). A daily-quota 429 still stops at once.
 - **Errors while indexing** — any error that stops `contextcraft index` is shown as one line with exit code 1 instead of a traceback (`CONTEXTCRAFT_LOG_LEVEL=DEBUG` shows it in full).
+- **Database password in errors** — a password with an unencoded `/`, `#` or `?` was partly shown in the error, and the API printed the whole `CONTEXTCRAFT_DATABASE_URL` when Postgres was down at startup. Neither shows it now, and the error says which characters to percent-encode.
 
 ## [0.4.1] — 2026-12-11
 
