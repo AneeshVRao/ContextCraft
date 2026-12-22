@@ -175,12 +175,15 @@ def _citations(answer: str, path: str) -> tuple[list[str], list[tuple[str, list[
 def is_grounded(answer: str, context: Sequence[Retrieved]) -> bool:
     """Whether the answer cites its context, and nothing else (no LLM involved).
 
-    - It names the full path of at least one file in the context.
-    - Every file it names is in the context. ``io.py`` may stand for ``toylib/io.py``.
+    - It cites the full path of at least one file in the context.
+    - Every file it cites is in the context. ``io.py:12`` may stand for ``toylib/io.py:12``.
     - Every line it cites was shown to the model, from the file it is cited from.
 
-    Example, with lines 10-20 of ``a.py`` in the prompt: "see a.py:12" is grounded;
-    "see a.py:99", "lines 40-44 of a.py" and "see a.py:12 and b.py" are not.
+    A name without a folder or a line number is not a citation: ``main.py`` is often only an
+    example.
+
+    Example, with lines 10-20 of ``lib/a.py`` in the prompt: "see lib/a.py:12, not main.py"
+    is grounded; "see lib/a.py:99", "see lib/a.py and lib/b.py" and "see a.py" are not.
     """
     shown: dict[str, set[int]] = {}
     for c in context:
@@ -199,9 +202,11 @@ def is_grounded(answer: str, context: Sequence[Retrieved]) -> bool:
             shown[file].issuperset(wanted) for name in owners for file in files(name)
         )
 
+    paths = [name for name in names if "/" in name.removeprefix("./")]
+    with_lines = [name for _, owners in cited for name in owners]
     return (
-        any(name.removeprefix("./") in shown for name in names)
-        and all(files(name) for name in names)
+        any(name.removeprefix("./") in shown for name in [*paths, *with_lines])
+        and all(files(name) for name in paths)
         and all(
             was_shown(m, owners) for text, owners in cited if owners for m in re.findall(_ONE, text)
         )
