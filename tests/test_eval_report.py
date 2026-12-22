@@ -187,6 +187,62 @@ def test_empty_answers_score_zero_and_are_counted() -> None:
     )
 
 
+def _unjudged(rows: list[Any], *runs: tuple[str, int]) -> list[Any]:
+    missing = {"facts": None, "contradicts": None}
+    return [r | missing if (r["question"], r["run"]) in runs else r for r in rows]
+
+
+def test_a_run_without_a_verdict_is_left_out_of_the_average() -> None:
+    answers = _unjudged(
+        _answers(
+            "rrf",
+            {
+                "fake-001": [(1.0, True), (0.5, False), (0.25, True)],
+                "fake-002": [(1.0, True)] * 3,
+                "fake-003": [(0.0, True)] * 3,
+                "fake-004": [(1.0, True)] * 3,
+            },
+        ),
+        ("fake-001", 1),
+        ("fake-004", 1),  # dev
+    )
+    text = report(QS, RRF, answers)
+    # Correct 0.375, 1, 0. Grounded doesn't need the judge: 2/3, 1, 1. Both 0.125, 1, 0.
+    assert [_mean(c) for c in _cells(text, "Answers (3 runs)", "rrf")] == ["0.46", "0.89", "0.38"]
+    assert "Answers without a usable verdict: rrf 1 of 9." in text
+    assert "left out" not in text
+
+
+def test_a_question_without_any_verdict_is_left_out_for_every_config() -> None:
+    """The configs are compared question by question, so all need the same questions."""
+    scores = {
+        "fake-001": [(1.0, True)] * 2,
+        "fake-002": [(0.5, True)] * 2,
+        "fake-003": [(0.0, False)] * 2,
+        "fake-004": [(1.0, True)] * 2,
+    }
+    deps = _unjudged(_answers("rerank_deps", scores), ("fake-003", 1), ("fake-003", 2))
+    text = report(QS, RRF + DEPS, _answers("rrf", scores) + deps)
+    for config in ("rrf", "rerank_deps"):
+        row = _cells(text, "Answers (2 runs)", config)
+        assert [_mean(c) for c in row] == ["0.75", "0.67", "0.75"]
+    diff = _cells(text, "Answers (2 runs): difference from rrf", "rerank_deps")
+    assert diff == ["+0.00 [+0.00, +0.00]"] * 3
+    assert "Answers without a usable verdict: rerank_deps 2 of 6." in text
+    assert (
+        "Left out of Correct and Both for every configuration, because one of them has no "
+        "verdict at all: 1 of 3 questions (fake-003)."
+    ) in text
+
+
+def test_a_report_without_any_verdict_still_runs() -> None:
+    scores = {q.id: [(1.0, True)] for q in QS.questions}
+    answers = _answers("rrf", scores) + _answers("rerank_deps", scores)
+    text = report(QS, RRF + DEPS, _unjudged(answers, *((q.id, 1) for q in QS.questions)))
+    assert _cells(text, "Answers (1 runs)", "rrf") == ["—", "1.00 [1.00, 1.00]", "—"]
+    assert "3 of 3 questions" in text
+
+
 def test_questions_without_any_result_are_counted() -> None:
     fts = [
         _retrieval(q.id, "fts", _chunks(LOAD) if q.id == "fake-001" else []) for q in QS.questions

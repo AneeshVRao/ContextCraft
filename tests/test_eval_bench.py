@@ -374,10 +374,46 @@ async def test_answer_stops_at_the_budget_and_resumes(tmp_path: Path) -> None:
         '{"facts": [true, true], "contradicts": "no"}',
     ],
 )
-async def test_unusable_judge_reply_is_not_scored(tmp_path: Path, reply: str) -> None:
+async def test_three_unusable_verdicts_are_stored_as_missing(tmp_path: Path, reply: str) -> None:
+    """Otherwise one question the judge can't handle would keep the report from ever running."""
     await _retrieve(tmp_path)
-    await _answer(tmp_path, FakeLLM(lambda n: reply), configs=("rrf",), runs=1)
-    assert "fake-001" not in {r["question"] for r in _rows(tmp_path, "answers")}
+    replies = iter([reply] * 3)
+    good = {"contradicts": False}
+    llm = FakeLLM(lambda n: next(replies, json.dumps(good | {"facts": [True] * n})))
+    await _answer(tmp_path, llm, configs=("rrf",), runs=1)
+    rows = _rows(tmp_path, "answers")
+    assert rows[0] == {
+        "question": "fake-001",
+        "config": "rrf",
+        "run": 1,
+        "answer": "See toylib/io.py:12.",
+        "facts": None,
+        "contradicts": None,
+    }
+    assert [r["facts"] is None for r in rows] == [True, False, False, False]
+    assert len(llm.calls) == 1 + 3 + 3 * 2
+    assert llm.calls[1] == llm.calls[2] == llm.calls[3]  # the same answer is judged again
+    again = FakeLLM()
+    await _answer(tmp_path, again, configs=("rrf",), runs=1)
+    assert again.calls == []
+
+
+async def test_a_usable_verdict_after_two_unusable_ones_counts(tmp_path: Path) -> None:
+    await _retrieve(tmp_path)
+    replies = iter(["", "PASS"])
+    llm = FakeLLM(lambda n: next(replies, json.dumps({"facts": [True] * n, "contradicts": False})))
+    await _answer(tmp_path, llm, configs=("rrf",), runs=1)
+    assert _rows(tmp_path, "answers")[0]["facts"] == [True, True]
+    assert len(llm.calls) == 2 + 4 * 2
+
+
+async def test_asking_the_judge_again_stays_within_the_budget(tmp_path: Path) -> None:
+    await _retrieve(tmp_path)
+    llm = FakeLLM(lambda n: "PASS")
+    with pytest.raises(BudgetReachedError):
+        await _answer(tmp_path, llm, limit=3, configs=("rrf",), runs=1)
+    assert len(llm.calls) == 3
+    assert not (tmp_path / "answers.jsonl").exists()  # not missing yet: only 2 tries were made
 
 
 async def test_fenced_judge_reply_is_read(tmp_path: Path) -> None:

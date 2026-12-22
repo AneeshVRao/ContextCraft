@@ -62,18 +62,25 @@ def _retrieval_scores(q: Question, row: Row) -> dict[str, float]:
 
 
 def _answer_scores(runs: list[Row], context: list[Retrieved] | None) -> dict[str, float]:
-    """The mean over the runs of one question; no grounded score without a context."""
-    correct = [correctness(r["facts"], r["contradicts"]) for r in runs]
-    scores = {"Correct": fmean(correct)}
+    """The mean over the runs of one question; no grounded score without a context.
+
+    Runs without a verdict don't count for Correct and Both. If no run has one, those two
+    are missing from the result.
+    """
+    judged = [r for r in runs if r["facts"] is not None]
+    correct = [correctness(r["facts"], r["contradicts"]) for r in judged]
+    scores = {"Correct": fmean(correct)} if judged else {}
     if context is not None:
-        grounded = [is_grounded(r["answer"], context) for r in runs]
-        scores["Grounded"] = fmean(grounded)
-        scores["Both"] = fmean(c * g for c, g in zip(correct, grounded))
+        scores["Grounded"] = fmean(is_grounded(r["answer"], context) for r in runs)
+        if judged:
+            both = (c * is_grounded(r["answer"], context) for c, r in zip(correct, judged))
+            scores["Both"] = fmean(both)
     return scores
 
 
 def _columns(per_question: list[dict[str, float]]) -> Scores:
-    return {metric: [s[metric] for s in per_question] for metric in per_question[0]}
+    metrics = {metric: None for s in per_question for metric in s}
+    return {metric: [s[metric] for s in per_question if metric in s] for metric in metrics}
 
 
 def _table(header: Iterable[str], rows: Iterable[Iterable[str]]) -> list[str]:
@@ -82,17 +89,23 @@ def _table(header: Iterable[str], rows: Iterable[Iterable[str]]) -> list[str]:
     return ["| " + " | ".join(cells) + " |" for cells in lines] + [""]
 
 
+def _count_line(what: str, counts: dict[str, int], total: int) -> list[str]:
+    """E.g. "Empty answers: rrf 2 of 180.", or nothing if every count is 0."""
+    found = ", ".join(f"{config} {n} of {total}" for config, n in counts.items() if n)
+    return [f"{what}: {found}.", ""] if found else []
+
+
 def _diff_table(
     title: str, pairs: dict[str, tuple[Scores, Scores]], metrics: tuple[str, ...]
 ) -> list[str]:
     """Paired differences (first - second) of each config, with 95% intervals."""
 
-    def diff(a: list[float] | None, b: list[float]) -> str:
-        if a is None:
+    def diff(a: list[float] | None, b: list[float] | None) -> str:
+        if a is None or b is None:
             return "—"
         return "{:+.2f} [{:+.2f}, {:+.2f}]".format(*paired_bootstrap(a, b))
 
-    rows = ([c, *(diff(a.get(m), b[m]) for m in metrics)] for c, (a, b) in pairs.items())
+    rows = ([c, *(diff(a.get(m), b.get(m)) for m in metrics)] for c, (a, b) in pairs.items())
     return [f"## {title}", "", *_table(["Config", *metrics], rows)]
 
 
@@ -146,9 +159,7 @@ def report(qs: QuestionSet, retrieval: list[Row], answers: list[Row]) -> str:
                 latency[config] = [f"{percentile(seconds, p) * 1000:.0f} ms" for p in (50, 95)]
         lines += _score_tables(title, scores, METRICS, latency)
         empty = {c: sum(not r[0]["retrieved"] for r in by_q) for c, by_q in rows.items()}
-        if any(empty.values()):
-            counts = ", ".join(f"{c} {n} of {len(questions)}" for c, n in empty.items() if n)
-            lines += [f"Questions with no result at all: {counts}.", ""]
+        lines += _count_line("Questions with no result at all", empty, len(questions))
         if name == "full":
             embed = [r[0]["embed_s"] for r in rows[BASELINE]]
             lines += [
@@ -186,13 +197,30 @@ def report(qs: QuestionSet, retrieval: list[Row], answers: list[Row]) -> str:
         contexts = {
             (r["config"], r["question"]): _context(r) for r in retrieval if r["slice"] == "full"
         }
-        scores = {
-            c: _columns([_answer_scores(r, contexts.get((c, q.id))) for q, r in zip(test, by_q)])
+        per_question = {
+            c: [_answer_scores(r, contexts.get((c, q.id))) for q, r in zip(test, by_q)]
             for c, by_q in by_config.items()
         }
+        # The configs are compared question by question, so all need the same questions.
+        left_out = [
+            i for i in range(len(test)) if any("Correct" not in s[i] for s in per_question.values())
+        ]
+        for rows in per_question.values():
+            for i in left_out:
+                rows[i].pop("Correct", None)
+                rows[i].pop("Both", None)
+        scores = {c: _columns(rows) for c, rows in per_question.items()}
         lines += _score_tables(f"Answers ({n_runs} runs)", scores, ANSWER_METRICS, {})
-        blank = {c: sum(not r["answer"] for q in by_q for r in q) for c, by_q in by_config.items()}
-        if any(blank.values()):
-            counts = ", ".join(f"{c} {n} of {len(test) * n_runs}" for c, n in blank.items() if n)
-            lines += [f"Empty answers, scored 0: {counts}.", ""]
+        runs = {c: [r for by_run in by_q for r in by_run] for c, by_q in by_config.items()}
+        blank = {c: sum(not r["answer"] for r in rs) for c, rs in runs.items()}
+        missing = {c: sum(r["facts"] is None for r in rs) for c, rs in runs.items()}
+        lines += _count_line("Empty answers, scored 0", blank, len(test) * n_runs)
+        lines += _count_line("Answers without a usable verdict", missing, len(test) * n_runs)
+        if left_out:
+            ids = ", ".join(test[i].id for i in left_out)
+            lines += [
+                "Left out of Correct and Both for every configuration, because one of them has no "
+                f"verdict at all: {len(left_out)} of {len(test)} questions ({ids}).",
+                "",
+            ]
     return "\n".join(lines)

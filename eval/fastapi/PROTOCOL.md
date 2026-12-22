@@ -96,7 +96,7 @@ Definitions with worked examples are in [`metrics.py`](../metrics.py).
 | MRR@10 | 1 / rank of the first match, 0 if there is none in the top 10 |
 | Context hit | a match anywhere in the code given to the model, dependencies included |
 | Correct | key facts the answer states correctly / all key facts; 0 if it contradicts one |
-| Grounded | the answer names a file from its context, no file outside it, and only lines the model was shown. No LLM involved |
+| Grounded | the answer cites a file from its context, no file outside it, and only lines the model was shown. No LLM involved |
 | Both | Correct × Grounded |
 | p50, p95 | time for search, reranking and expansion. Embedding the question is reported apart |
 
@@ -107,14 +107,19 @@ Definitions with worked examples are in [`metrics.py`](../metrics.py).
 
 The check reads file names, and line numbers in the usual forms: `a.py:12-14`, `a.py#L12`,
 `a.py (12-14)`, `line 12`, `lines 12-14 and 40`, `L12-L14`. Lines belong to the nearest file named
-before them, also on an earlier line of the answer; `lines 12-14 of a.py` belong to `a.py`.
+before them, also on an earlier line of the answer; `lines 12-14 of a.py` belong to `a.py`. If that
+nearest file is a bare name on an earlier line of the answer, the lines may instead belong to the
+last path with a folder before them.
 
-- At least one file must be named by its full path. After that, `io.py` may stand for
-  `toylib/io.py`.
+- **A bare file name is not a citation:** a name with no folder and no line number, such as
+  `main.py`, neither helps nor hurts. It is often only an example ("save this as `main.py`"). A
+  path with a folder, or any name with a line number in one of the forms above, is a citation.
+- At least one file must be cited by its full path. After that, `io.py:12` may stand for
+  `toylib/io.py:12`.
 - The lines shown are those of the chunks in the prompt plus the few lines the product adds around
   each one.
-- A code file or a `.md`, `.rst`, `.toml`, `.cfg` or `.ini` file outside the context makes the
-  answer ungrounded, even if it is only an example name such as `main.py`.
+- Citing a code file or a `.md`, `.rst`, `.toml`, `.cfg` or `.ini` file outside the context makes
+  the answer ungrounded.
 - Not read as files: web addresses, `.json`, `.yaml` and `.html` names (often URL paths, such as
   `/openapi.json`), and `.js` names without a folder (`Node.js`).
 - Not read as lines: a number in another form (`a.py, 12`), a last number in a list that is
@@ -142,12 +147,22 @@ Reply with only this JSON, with one true/false per key fact, in order:
 {"facts": [true, false], "contradicts": false}
 ```
 
-A reply in any other form is not scored; that question is asked again on the next run. The report
-needs every question, so it can't be made while one never gets a usable verdict.
+### Missing verdicts
+
+A reply in any other form is unusable. The judge gets 3 tries on the same answer. (A run stopped
+between them starts that question over, with a new answer.) After the third:
+
+- The run is stored without a verdict. Its correctness is missing, not 0, because the fault is the
+  judge's and not the answer's. Correct and Both are averaged over the question's other runs.
+- If a configuration has no verdict for any run of a question, that question is left out of Correct
+  and Both for **every** configuration, so that all are compared on the same questions.
+- Grounded needs no judge, so it keeps every run.
+- The report counts the missing verdicts and names the questions left out.
 
 ## Statistics
 
-- Every score is per question. The answer metrics are averaged over 3 runs first.
+- Every score is per question. The answer metrics are averaged over 3 runs first (over fewer if a
+  verdict is missing).
 - Intervals are 95% percentile bootstrap intervals: 10,000 resamples of the questions, fixed seed.
 - Each configuration is compared with `rrf` by a **paired** bootstrap of the per-question
   differences. A difference counts only if its interval excludes 0.
@@ -201,7 +216,7 @@ metric applies to all runs. It refuses results made with other questions.
   three runs with `--max-llm 480` can send 1,440 requests. Check the provider's dashboard before
   you continue on the same day.
 - With 60 questions, a full run needs 60 embedding, up to 180 rerank and 1,440 LLM requests, plus
-  retries and repeated empty answers.
+  retries, repeated empty answers and unusable verdicts.
 
 ## Known limits
 

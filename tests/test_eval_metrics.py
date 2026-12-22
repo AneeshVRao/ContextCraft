@@ -191,11 +191,22 @@ def test_correctness_is_the_share_of_facts_and_zero_on_contradiction() -> None:
         # files outside the context
         ("See toylib/io.py:12 and other/missing.py:5.", False),
         ("See toylib/io.py:12 and `other/missing.py`.", False),
-        ("See toylib/io.py:12 and missing.py.", False),
         ("See toylib/io.py:12, unlike web/app.tsx.", False),
-        ("See toylib/io.py:12 and README.md.", False),
         ("See toylib/io.py:12; a Node.js client can call it too.", True),
         ("See ./toylib/io.py:12.", True),
+        # a bare name without a line number is no citation: often an example, like main.py
+        ("See toylib/io.py:12 and missing.py.", True),
+        ("See toylib/io.py:12 and ./missing.py.", True),
+        ("See toylib/io.py:12 and README.md.", True),
+        ("Save your app as `main.py` and run it. See `toylib/io.py` (line 12).", True),
+        ("`toylib/io.py` has it. Call it in `main.py`.\n- `load` (lines 12-14)", True),
+        ("`toylib/io.py` has it. Call it in `main.py`.\n- `load` (lines 40-44)", False),
+        ("Call it in `main.py`.\n- `load` (lines 12-14) is in `toylib/io.py`", True),
+        ("See `io.py`.", False),
+        ("See toylib/io.py:12 and missing.py:12.", False),
+        ("See toylib/io.py:12 and line 12 of `missing.py`.", False),
+        ("See toylib/io.py:12. In `missing.py`, `load` is on line 12.", False),
+        ("See toylib/io.py:12 and docs/README.md.", False),
         # the short name of a file in the context
         ("See toylib/io.py:12; io.py:14 closes it.", True),
         ("See toylib/io.py:12; io.py:99 closes it.", False),
@@ -218,6 +229,13 @@ def test_grounded_accepts_every_line_the_model_was_shown() -> None:
     assert not is_grounded("toylib/io.py:8-42", [first])
 
 
+def test_a_file_outside_any_folder_needs_a_line_number_too() -> None:
+    setup = _chunk(file="setup.py")
+    assert not is_grounded("See setup.py.", [setup])
+    assert is_grounded("See setup.py:12.", [setup])
+    assert is_grounded("See toylib/io.py and setup.py.", [HIT, setup])
+
+
 def test_lines_must_be_in_the_file_they_are_cited_from() -> None:
     other = _chunk("save", span=(40, 45), file="toylib/util.py")
     assert is_grounded("Line 12 of toylib/io.py calls line 41 of toylib/util.py", [HIT, other])
@@ -233,6 +251,7 @@ def test_each_line_belongs_to_the_nearest_file() -> None:
         "`toylib/io.py`: `load` (line 41). `toylib/util.py`: `save` (line 12)", both
     )
     assert is_grounded("First `toylib/io.py`.\nThen `save` at line 41 (`toylib/util.py`).", both)
+    assert is_grounded("`toylib/io.py` calls it.\n**File:** `util.py`\n**Lines:** 40-44", both)
 
 
 @pytest.mark.parametrize("text", ["a", "_", "a/", "a.", "line 1 ", "12-14, ", "a.py ", "`*"])

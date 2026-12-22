@@ -314,7 +314,8 @@ Design (my calls):
     memory of FastAPI. It has its own one-line prompt: the product prompt says to use only the
     provided code, so without code it would measure refusals.
 - **Grounded** (deterministic, no LLM): the answer names a file path present in its context and
-  no file outside it, and any line numbers it gives were shown to it. Closed-book has no
+  no file outside it, and any line numbers it gives were shown to it. A bare name such as
+  `main.py`, without a folder or a line number, doesn't count either way. Closed-book has no
   context, so it gets no grounded score.
 - Reported per config: answer correctness, grounded, and both together.
 - **Quota safety.**

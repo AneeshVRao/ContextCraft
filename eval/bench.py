@@ -60,7 +60,7 @@ QUESTIONS = EVAL / "fastapi" / "questions.json"
 MODEL = "gemini-3.5-flash-lite"  # answerer and judge; never gemini-4-hydrogen (20 a day)
 TOP_K = 10
 RERANK_POOL = 20  # candidates sent to the reranker, as `contextcraft ask` does
-EMPTY_TRIES = 3  # an answer that is empty this often is stored as empty
+TRIES = 3  # for an empty answer, which is then stored as empty, and for an unusable verdict
 
 # rerank_deps starts from the stored rerank result, so it must come after it.
 RETRIEVAL_CONFIGS = ("fts", "vector", "rrf", "rerank", "rerank_deps")
@@ -505,27 +505,32 @@ async def answer(
             # The same message as `contextcraft ask` (cli/main.py:_ask_async).
             system = LLM_SYSTEM_PROMPT
             user = f"## Code Context\n\n{context}\n\n## Question\n\n{q.question}"
-        for attempt in range(1, EMPTY_TRIES + 1):
+        # Stored after TRIES either way, or one question could block the report for good.
+        verdict = None
+        for attempt in range(1, TRIES + 1):
             budget.require(2)  # an answer without a judge call left would be wasted
             text = await llm.generate(system, user)
             if text.strip():
-                facts = "\n".join(f"{i}. {fact}" for i, fact in enumerate(q.answer, start=1))
-                budget.require(1)  # retries may have used it up
-                reply = await llm.generate(
-                    JUDGE_PROMPT,
-                    f"QUESTION: {q.question}\n\nKEY FACTS:\n{facts}\n\nANSWER:\n{text}",
-                )
-                verdict = parse_verdict(reply, len(q.answer))
                 break
-            print(f"{config} run {run} {q.id}: empty answer, {attempt} of {EMPTY_TRIES} tries")
-        else:  # stored, or a question that is always blocked would block the report too
+            print(f"{config} run {run} {q.id}: empty answer, {attempt} of {TRIES} tries")
+        else:
             text, verdict = "", Verdict(facts=[False] * len(q.answer), contradicts=False)
-        if verdict is None:
-            print(f"{config} run {run} {q.id}: unusable judge reply, will retry next time")
-            continue
+        facts = "\n".join(f"{i}. {fact}" for i, fact in enumerate(q.answer, start=1))
+        for attempt in range(1, TRIES + 1):
+            if verdict is not None:
+                break
+            budget.require(1)
+            reply = await llm.generate(
+                JUDGE_PROMPT,
+                f"QUESTION: {q.question}\n\nKEY FACTS:\n{facts}\n\nANSWER:\n{text}",
+            )
+            verdict = parse_verdict(reply, len(q.answer))
+            if verdict is None:
+                print(f"{config} run {run} {q.id}: unusable verdict, {attempt} of {TRIES} tries")
+        judged = verdict.model_dump() if verdict else {"facts": None, "contradicts": None}
         # No scores: runs take days, and a metric fixed in between must apply to all of them.
         row = {"question": q.id, "config": config, "run": run, "answer": text}
-        append_row(path, row | verdict.model_dump())
+        append_row(path, row | judged)
         print(f"{config} run {run} {q.id}")
 
 
