@@ -6,7 +6,6 @@ import importlib.util
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-import asyncpg
 import pytest
 from rich.console import Console
 
@@ -51,12 +50,9 @@ class _Embedder:
 
 
 @pytest.fixture
-async def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Path]:
-    try:
-        conn = await asyncpg.connect(settings.database_url, timeout=3)
-        await conn.close()
-    except (OSError, asyncpg.PostgresError, TimeoutError):
-        pytest.skip("Postgres not reachable")
+async def repo(
+    database: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[Path]:
     (tmp_path / "m.py").write_text(SRC, encoding="utf-8", newline="\n")
     monkeypatch.setattr(settings, "embedding_provider", "gemini")
     monkeypatch.setattr(settings, "gemini_api_key", "test")

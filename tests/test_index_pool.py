@@ -4,21 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import asyncpg
-import pytest
-
 from contextcraft.cli.main import _index_async
-from contextcraft.config import settings
 from contextcraft.db import chunks_repo, connection
 
 
-async def test_index_leaves_shared_pool_open(tmp_path: Path) -> None:
-    try:
-        conn = await asyncpg.connect(settings.database_url, timeout=3)
-        await conn.close()
-    except (OSError, asyncpg.PostgresError, TimeoutError):
-        pytest.skip("Postgres not reachable")
-
+async def test_index_leaves_shared_pool_open(database: None, tmp_path: Path) -> None:
     (tmp_path / "mod.py").write_text("def f():\n    return 1\n", encoding="utf-8")
     pool = await connection.get_pool()
     try:

@@ -9,10 +9,8 @@ import math
 from collections.abc import AsyncIterator
 from uuid import uuid4
 
-import asyncpg
 import pytest
 
-from contextcraft.config import settings
 from contextcraft.db import chunks_repo, graph_repo
 from contextcraft.db.connection import close_pool, run_migrations
 from contextcraft.graph.expander import expand_with_deps
@@ -33,12 +31,7 @@ QUERY = _vec(0.0)
 
 
 @pytest.fixture
-async def repo() -> AsyncIterator[Repository]:
-    try:
-        conn = await asyncpg.connect(settings.database_url, timeout=3)
-        await conn.close()
-    except (OSError, asyncpg.PostgresError, TimeoutError):
-        pytest.skip("Postgres not reachable")
+async def repo(database: None) -> AsyncIterator[Repository]:
     await run_migrations()
     await graph_repo.run_graph_migration()
     repo = await chunks_repo.upsert_repository(

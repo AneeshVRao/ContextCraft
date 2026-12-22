@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-import asyncpg
 import pytest
 
 import contextcraft.cli.main as cli
@@ -29,12 +28,9 @@ class _Embedder:
 
 
 @pytest.fixture
-async def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Path]:
-    try:
-        conn = await asyncpg.connect(settings.database_url, timeout=3)
-        await conn.close()
-    except (OSError, asyncpg.PostgresError, TimeoutError):
-        pytest.skip("Postgres not reachable")
+async def repo(
+    database: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[Path]:
     (tmp_path / "util.py").write_text(UTIL, encoding="utf-8", newline="\n")
     (tmp_path / "app.py").write_text(APP, encoding="utf-8", newline="\n")
     monkeypatch.setattr(settings, "embedding_provider", "gemini")
