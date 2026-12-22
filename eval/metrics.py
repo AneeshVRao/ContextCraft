@@ -153,7 +153,9 @@ def _citations(answer: str, path: str) -> tuple[list[str], list[tuple[str, list[
     lines: list[tuple[str, list[str]]] = []
     for text in re.sub(r"\b\w+://\S+", "", answer).splitlines():
         files = list(re.finditer(path, text))
-        earlier = names[-1:]  # the last file named above this line of text
+        # The last file named above this line of text. After a bare name, which is often only an
+        # example, it can also be the last one with a folder.
+        earlier = names[-1:] + [name for name in names if "/" in name.removeprefix("./")][-1:]
         names += [f[0] for f in files]
         for f in files:
             if m := _AFTER_FILE.match(text, f.end()):

@@ -107,11 +107,13 @@ Definitions with worked examples are in [`metrics.py`](../metrics.py).
 
 The check reads file names, and line numbers in the usual forms: `a.py:12-14`, `a.py#L12`,
 `a.py (12-14)`, `line 12`, `lines 12-14 and 40`, `L12-L14`. Lines belong to the nearest file named
-before them, also on an earlier line of the answer; `lines 12-14 of a.py` belong to `a.py`.
+before them, also on an earlier line of the answer; `lines 12-14 of a.py` belong to `a.py`. If that
+nearest file is a bare name on an earlier line of the answer, the lines may instead belong to the
+last path with a folder before them.
 
 - **A bare file name is not a citation:** a name with no folder and no line number, such as
   `main.py`, neither helps nor hurts. It is often only an example ("save this as `main.py`"). A
-  path with a folder, or any name with a line number, is a citation.
+  path with a folder, or any name with a line number in one of the forms above, is a citation.
 - At least one file must be cited by its full path. After that, `io.py:12` may stand for
   `toylib/io.py:12`.
 - The lines shown are those of the chunks in the prompt plus the few lines the product adds around
@@ -147,8 +149,8 @@ Reply with only this JSON, with one true/false per key fact, in order:
 
 ### Missing verdicts
 
-A reply in any other form is unusable, and the judge is asked about the same answer again, up to 3
-times. After that:
+A reply in any other form is unusable. The judge gets 3 tries on the same answer. (A run stopped
+between them starts that question over, with a new answer.) After the third:
 
 - The run is stored without a verdict. Its correctness is missing, not 0, because the fault is the
   judge's and not the answer's. Correct and Both are averaged over the question's other runs.

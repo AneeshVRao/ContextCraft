@@ -199,6 +199,9 @@ def test_correctness_is_the_share_of_facts_and_zero_on_contradiction() -> None:
         ("See toylib/io.py:12 and ./missing.py.", True),
         ("See toylib/io.py:12 and README.md.", True),
         ("Save your app as `main.py` and run it. See `toylib/io.py` (line 12).", True),
+        ("`toylib/io.py` has it. Call it in `main.py`.\n- `load` (lines 12-14)", True),
+        ("`toylib/io.py` has it. Call it in `main.py`.\n- `load` (lines 40-44)", False),
+        ("Call it in `main.py`.\n- `load` (lines 12-14) is in `toylib/io.py`", True),
         ("See `io.py`.", False),
         ("See toylib/io.py:12 and missing.py:12.", False),
         ("See toylib/io.py:12 and line 12 of `missing.py`.", False),
@@ -248,6 +251,7 @@ def test_each_line_belongs_to_the_nearest_file() -> None:
         "`toylib/io.py`: `load` (line 41). `toylib/util.py`: `save` (line 12)", both
     )
     assert is_grounded("First `toylib/io.py`.\nThen `save` at line 41 (`toylib/util.py`).", both)
+    assert is_grounded("`toylib/io.py` calls it.\n**File:** `util.py`\n**Lines:** 40-44", both)
 
 
 @pytest.mark.parametrize("text", ["a", "_", "a/", "a.", "line 1 ", "12-14, ", "a.py ", "`*"])
